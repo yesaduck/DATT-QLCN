@@ -4,7 +4,7 @@
 [![React 19](https://img.shields.io/badge/Frontend-React%2019%20%7C%20Vite%208-61DAFB?style=for-the-badge&logo=react)](https://react.dev/)
 [![Express 5](https://img.shields.io/badge/Backend-Express%205%20%7C%20Node.js-000000?style=for-the-badge&logo=express)](https://expressjs.com/)
 [![MySQL 8](https://img.shields.io/badge/Database-MySQL%208.0%20%7C%20Sequelize-4479A1?style=for-the-badge&logo=mysql)](https://www.mysql.com/)
-[![Tests Passing](https://img.shields.io/badge/QA%20Tests-56%20Cases%20Passed-success?style=for-the-badge&logo=postman)](https://github.com/Thien1707/to-do-list/tree/test/api-cases/tests)
+[![Tests Passing](https://img.shields.io/badge/QA%20Tests-56%20Cases%20Passed-success?style=for-the-badge&logo=postman)](https://github.com/yesaduck/DATT-QLCN/tree/test/api-cases/tests)
 
 > **Khóa luận / Đồ án thực tập tốt nghiệp:** Kỹ thuật Phần mềm – Lớp **CNPM07** (Học kỳ HK261)  
 > **Trường Đại học Văn Lang** – Khoa Công nghệ Thông tin  
@@ -216,8 +216,8 @@ PROJECT-TT/
 
 ### Bước 1: Tải mã nguồn về máy
 ```bash
-git clone https://github.com/Thien1707/to-do-list.git
-cd to-do-list
+git clone https://github.com/yesaduck/DATT-QLCN.git
+cd DATT-QLCN
 ```
 
 ---
