@@ -12,11 +12,11 @@ export function TaskFlowLogo({ size = 42, className = '' }) {
         width: size,
         height: size,
         borderRadius: Math.round(size * 0.28),
-        background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 50%, #4338ca 100%)',
+        background: 'linear-gradient(135deg, #818CF8 0%, #5145E5 50%, #4338CA 100%)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        boxShadow: '0 8px 20px -4px rgba(79, 70, 229, 0.38), inset 0 1px 1px rgba(255, 255, 255, 0.35)',
+        boxShadow: '0 8px 20px -4px rgba(81, 69, 229, 0.32), inset 0 1px 1px rgba(255, 255, 255, 0.4)',
         flexShrink: 0,
       }}
     >
