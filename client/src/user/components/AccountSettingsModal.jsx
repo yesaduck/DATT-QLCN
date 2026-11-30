@@ -408,6 +408,7 @@ export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
       >
         {/* Modal Header */}
         <div
+          className="avatar-settings-section"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -624,8 +625,8 @@ export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
                   </div>
 
                   {/* Actions for Avatar */}
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <div className="avatar-settings-actions" style={{ flex: 1 }}>
+                    <div className="avatar-action-row" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <input
                         type="file"
                         ref={fileInputRef}

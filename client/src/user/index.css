@@ -1,4 +1,4 @@
-/* ============================================
+﻿/* ============================================
    DESIGN TOKENS - Modern Soft Purple Minimal SaaS
    ============================================ */
 :root {
@@ -4405,4 +4405,240 @@ p  { color: var(--text-secondary); font-size: 0.92rem; }
 }
 .task-history-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
+}
+
+
+
+/* ============================================
+   GUI FIXES - dÃ¡n xuá»‘ng CUá»I file CSS hiá»‡n táº¡i
+   ============================================ */
+
+/* ---------- TOAST: gÃ³c dÆ°á»›i pháº£i, khÃ´ng che nÃºt ---------- */
+.toast-container {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 300;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 0.5rem;
+  width: min(360px, calc(100vw - 2rem));
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--info);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.4;
+  user-select: none;
+  cursor: default;
+  animation: toastIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.toast.success {
+  border-left-color: var(--success);
+}
+
+.toast.error {
+  border-left-color: var(--danger);
+  background: var(--overdue-bg);
+}
+
+.toast.warning {
+  border-left-color: var(--warning);
+}
+
+.toast-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #fff;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.toast.success .toast-icon {
+  background: var(--success);
+}
+
+.toast.error .toast-icon {
+  background: var(--danger);
+}
+
+.toast.warning .toast-icon {
+  background: var(--warning);
+}
+
+.toast-text {
+  flex: 1;
+  word-break: break-word;
+}
+
+.toast-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.9rem;
+  padding: 0 0.15rem;
+}
+
+.toast-close:hover {
+  color: var(--text-primary);
+}
+
+.toast.leaving {
+  animation: toastOut 0.2s ease forwards;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes toastOut {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@media (max-width: 600px) {
+  .toast-container {
+    right: 50%;
+    transform: translateX(50%);
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ---------- AVATAR SETTINGS ---------- */
+.avatar-section {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.avatar-preview {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #5145E5 0%, #818CF8 100%);
+  color: #fff;
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  box-shadow: 0 4px 14px rgba(81, 69, 229, 0.3);
+}
+
+.avatar-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-info {
+  flex: 1;
+  min-width: 240px;
+}
+
+.avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.avatar-actions .btn {
+  height: 36px;
+  padding: 0 0.9rem;
+  font-size: 0.82rem;
+  border-radius: 10px;
+}
+
+.avatar-hint {
+  margin-top: 0.6rem;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.btn-danger-outline {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid var(--overdue-border);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: var(--overdue-bg);
+}
+
+[data-theme='dark'] .btn-danger {
+  background: var(--overdue-bg);
+  color: var(--overdue-text);
+  border-color: var(--overdue-border);
+}
+
+/* Toasts stay compact and away from primary controls. */
+[role='status'] {
+  max-width: min(360px, calc(100vw - 32px));
+  pointer-events: auto;
+}
+
+.avatar-settings-section {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.avatar-settings-actions,
+.avatar-action-row {
+  min-width: 0;
+}
+
+@media (max-width: 520px) {
+  .avatar-settings-section {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .avatar-settings-actions {
+    width: 100%;
+  }
+
+  .avatar-action-row {
+    width: 100%;
+  }
+
+  .avatar-action-row .btn {
+    flex: 1 1 140px;
+    justify-content: center;
+  }
 }

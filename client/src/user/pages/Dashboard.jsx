@@ -593,6 +593,7 @@ export default function Dashboard() {
         onCategoryChange={handleCategoryChange}
         onResetToHome={handleResetToHome}
         onRefresh={fetchAll}
+        onCategoryDeleted={(categoryId) => setCategories(prev => prev.filter(category => category.id !== categoryId))}
         onOpenStats={() => setShowStatsModal(true)}
         onSelectProjects={() => setSelectedProject(null)}
         streak={streak}

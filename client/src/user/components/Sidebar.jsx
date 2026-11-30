@@ -47,6 +47,7 @@ export default function Sidebar({
   onFilterChange,
   onCategoryChange,
   onRefresh,
+  onCategoryDeleted,
   onOpenStats,
   onSelectProjects,
   onResetToHome,
@@ -65,6 +66,7 @@ export default function Sidebar({
   const [customIconPreview, setCustomIconPreview] = useState(null);
   const [saving, setSaving] = useState(false);
   const [catToDelete, setCatToDelete] = useState(null);
+  const [deletingCategory, setDeletingCategory] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
 
   useEffect(() => {
@@ -149,15 +151,19 @@ export default function Sidebar({
   };
 
   const confirmDeleteCategory = async () => {
-    if (!catToDelete) return;
+    if (!catToDelete || deletingCategory) return;
+    const category = catToDelete;
+    setDeletingCategory(true);
     try {
-      await api.delete(`/tasks/categories/${catToDelete.id}`);
+      await api.delete(`/tasks/categories/${category.id}`);
       toast.success('Đã xóa danh mục');
-      if (activeCategory === catToDelete.id) onCategoryChange('');
-      onRefresh();
-    } catch {
-      toast.error('Không thể xóa danh mục');
+      onCategoryDeleted?.(category.id);
+      if (activeCategory === category.id) onCategoryChange('');
+      await onRefresh?.();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Không thể xóa danh mục lúc này');
     } finally {
+      setDeletingCategory(false);
       setCatToDelete(null);
     }
   };
@@ -699,6 +705,7 @@ export default function Sidebar({
             icon={<TrashIcon size={20} />}
             onConfirm={confirmDeleteCategory}
             onClose={() => setCatToDelete(null)}
+            loading={deletingCategory}
           />
         )}
     </>

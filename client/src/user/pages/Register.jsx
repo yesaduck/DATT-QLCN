@@ -92,11 +92,11 @@ export default function Register() {
       let msg = err.response?.data?.message;
       if (!msg) {
         if (err.code === 'ECONNABORTED' || err.message?.includes('timeout')) {
-          msg = 'Hết thời gian chờ kết nối máy chủ backend. Nếu đang chạy online, máy chủ Render có thể chưa bật.';
+          msg = 'Máy chủ phản hồi chậm. Vui lòng đợi vài giây rồi thử đăng ký lại.';
         } else if (err.response?.status === 404) {
-          msg = 'Không tìm thấy API backend (404). Hãy kiểm tra URL Render trên Vercel.';
+          msg = 'Không tìm thấy dịch vụ đăng ký. Vui lòng thử lại sau hoặc liên hệ quản trị viên.';
         } else if (err.message === 'Network Error' || !err.response) {
-          msg = 'Không thể kết nối đến máy chủ backend. Hãy đảm bảo backend đang chạy (hoặc thử trên http://localhost:5173).';
+          msg = 'Không thể kết nối đến máy chủ lúc này. Vui lòng kiểm tra kết nối hoặc thử lại.';
         } else {
           msg = 'Đăng ký thất bại. Vui lòng thử lại';
         }

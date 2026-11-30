@@ -71,11 +71,11 @@ export default function Login() {
       let msg = err.response?.data?.message;
       if (!msg) {
         if (err.code === 'ECONNABORTED' || err.message?.includes('timeout')) {
-          msg = 'Hết thời gian chờ kết nối máy chủ backend. Nếu đang chạy online, máy chủ Render có thể chưa bật.';
+          msg = 'Máy chủ phản hồi chậm. Vui lòng đợi vài giây rồi thử đăng nhập lại.';
         } else if (err.response?.status === 404) {
-          msg = 'Không tìm thấy API backend (404). Hãy kiểm tra URL Render trên Vercel.';
+          msg = 'Không tìm thấy dịch vụ đăng nhập. Vui lòng thử lại sau hoặc liên hệ quản trị viên.';
         } else if (err.message === 'Network Error' || !err.response) {
-          msg = 'Không thể kết nối đến máy chủ backend. Hãy đảm bảo backend đang chạy (hoặc thử trên http://localhost:5173).';
+          msg = 'Không thể kết nối đến máy chủ lúc này. Vui lòng kiểm tra kết nối hoặc thử lại.';
         } else {
           msg = 'Đăng nhập thất bại. Vui lòng kiểm tra lại email và mật khẩu.';
         }
@@ -107,15 +107,15 @@ export default function Login() {
       console.error('Google Sign-in error:', err);
       if (err.response?.status === 404) {
         toast.error(
-          'Backend API 404 — cấu hình RENDER_API_ORIGIN trên Vercel trùng URL service Render.',
-          { duration: 8000 }
+          'Không tìm thấy dịch vụ đăng nhập. Vui lòng thử lại sau.',
+          { duration: 4000 }
         );
         return;
       }
       if (err.code === 'ECONNABORTED' || err.message?.includes('timeout')) {
         toast.error(
-          'Hết thời gian chờ kết nối máy chủ. Máy chủ Render có thể đang ở chế độ ngủ (Sleep), vui lòng bấm thử lại!',
-          { duration: 8000 }
+          'Máy chủ phản hồi chậm. Vui lòng đợi vài giây rồi thử lại.',
+          { duration: 4000 }
         );
         return;
       }

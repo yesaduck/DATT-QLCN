@@ -86,18 +86,18 @@ export const AuthProvider = ({ children }) => {
 
         if (err.response?.status === 404) {
           toast.error(
-            'Lỗi 404: Không kết nối được backend. Hãy kiểm tra URL Render hoặc biến môi trường RENDER_API_ORIGIN trên Vercel.',
-            { duration: 10000 }
+            'Không tìm thấy dịch vụ đăng nhập. Vui lòng thử lại sau.',
+            { duration: 4000 }
           );
         } else if (isTimeout) {
           toast.error(
-            'Hết thời gian chờ kết nối tới máy chủ (Timeout). Máy chủ Render có thể đang ở chế độ ngủ (Sleep) hoặc URL backend chưa đúng. Vui lòng thử đăng nhập lại!',
-            { duration: 10000 }
+            'Máy chủ phản hồi chậm. Vui lòng đợi vài giây rồi thử lại.',
+            { duration: 4000 }
           );
         } else if (isNetworkErr) {
           toast.error(
-            'Không thể kết nối đến máy chủ backend (Network Error). Hãy kiểm tra xem backend trên Render có đang hoạt động không.',
-            { duration: 10000 }
+            'Không thể kết nối đến máy chủ lúc này. Vui lòng kiểm tra kết nối hoặc thử lại.',
+            { duration: 4000 }
           );
         } else {
           toast.error(
