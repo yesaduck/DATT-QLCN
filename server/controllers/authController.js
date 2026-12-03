@@ -8,7 +8,20 @@ const { Op } = require('sequelize');
 const jwt = require('jsonwebtoken');
 const { User, Task, Project, ProjectMember } = require('../models');
 const { setCachedUser, invalidateAuthUser } = require('../config/authUserCache');
-const { sendPasswordResetEmail } = require('../services/emailService');
+const { sendPasswordResetEmail, sendOtpEmail } = require('../services/emailService');
+
+const OTP_EXPIRES_MS = 5 * 60 * 1000; // 5 phút
+const generateOtpCode = () => String(crypto.randomInt(100000, 1000000));
+const hashOtp = (email, otp) =>
+  crypto.createHash('sha256').update(`${String(email).trim().toLowerCase()}:${String(otp).trim()}`).digest('hex');
+
+const verifyUserOtp = (user, otp) => {
+  const cleanOtp = String(otp || '').trim();
+  if (!/^\d{6}$/.test(cleanOtp)) return false;
+  if (!user.password_reset_token || !user.password_reset_expires) return false;
+  if (new Date(user.password_reset_expires) <= new Date()) return false;
+  return user.password_reset_token === hashOtp(user.email, cleanOtp);
+};
 
 const getClientBaseUrl = () =>
   (process.env.CLIENT_URL || process.env.USER_FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
@@ -430,7 +443,11 @@ exports.forgotPassword = async (req, res) => {
 
     const user = await User.findOne({ where: { email } });
     if (!user) {
-      return res.json({ success: true, message: FORGOT_PASSWORD_OK_MESSAGE });
+      return res.json({
+        success: true,
+        message: 'Nếu email tồn tại trong hệ thống, mã OTP xác nhận (6 chữ số) đã được gửi về hộp thư của bạn.',
+        data: { otpSent: true, emailSent: true, expiresInSeconds: 300 },
+      });
     }
 
     if (!user.password_hash && user.google_id) {
@@ -441,34 +458,41 @@ exports.forgotPassword = async (req, res) => {
       });
     }
 
-    const token = crypto.randomBytes(32).toString('hex');
-    const expires = new Date(Date.now() + 60 * 60 * 1000);
-    await user.update({ password_reset_token: token, password_reset_expires: expires });
+    const otpCode = generateOtpCode();
+    const otpHash = hashOtp(user.email, otpCode);
+    const expires = new Date(Date.now() + OTP_EXPIRES_MS);
+    await user.update({ password_reset_token: otpHash, password_reset_expires: expires });
 
-    const resetUrl = `${getClientBaseUrl()}/reset-password?token=${token}`;
-    const mailResult = await sendPasswordResetEmail(user.email, user.name, resetUrl);
+    const mailResult = await sendOtpEmail(user.email, otpCode);
 
-    // Nếu gửi email thất bại hoặc chưa có App Password, vẫn trả về link reset trực tiếp để người dùng không bị tắc nghẽn
+    // Nếu gửi email thất bại hoặc chưa cấu hình SMTP, fallback sang link reset trực tiếp để không tắc nghẽn
     if (mailResult.notConfigured || !mailResult.success) {
-      console.warn('⚠️ Gửi email qua Gmail chưa thành công (cần Mật khẩu ứng dụng 16 ký tự Google). Cung cấp link reset trực tiếp.');
-      console.log(`🔗 Link đặt lại mật khẩu: ${resetUrl}`);
+      const token = crypto.randomBytes(32).toString('hex');
+      await user.update({
+        password_reset_token: token,
+        password_reset_expires: new Date(Date.now() + 60 * 60 * 1000),
+      });
+      const resetUrl = `${getClientBaseUrl()}/reset-password?token=${token}`;
+      console.warn('⚠️ Gửi OTP qua Gmail chưa thành công. Cung cấp link reset trực tiếp.');
       return res.json({
         success: true,
         message: 'Đã tạo liên kết đặt lại mật khẩu thành công.',
         data: {
           devResetUrl: resetUrl,
           emailSent: false,
-          note: 'Gmail chưa gửi được thư do cần Mật khẩu ứng dụng 16 ký tự.',
+          otpSent: false,
+          note: mailResult.error || mailResult.message || 'Gmail chưa gửi được thư.',
         },
       });
     }
 
     return res.json({
       success: true,
-      message: FORGOT_PASSWORD_OK_MESSAGE,
+      message: `Mã OTP xác thực (6 chữ số) đã được gửi tới ${user.email}. Mã có hiệu lực trong 5 phút.`,
       data: {
-        devResetUrl: !isProd ? resetUrl : undefined,
+        otpSent: true,
         emailSent: true,
+        expiresInSeconds: 300,
       },
     });
   } catch (err) {
@@ -481,11 +505,15 @@ exports.forgotPassword = async (req, res) => {
 exports.resetPassword = async (req, res) => {
   try {
     const token = String(req.body.token || '').trim();
+    const email = String(req.body.email || '')
+      .trim()
+      .toLowerCase();
+    const otp = String(req.body.otp || '').trim();
     const newPassword = req.body.new_password || req.body.newPassword;
     const confirmPassword = req.body.confirm_password || req.body.confirmPassword;
 
-    if (!token) {
-      return res.status(400).json({ success: false, message: 'Token không hợp lệ' });
+    if (!token && (!email || !otp)) {
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập đầy đủ Email và mã OTP 6 chữ số' });
     }
     if (!newPassword || newPassword.length < 6) {
       return res.status(400).json({ success: false, message: 'Mật khẩu mới phải có tối thiểu 6 ký tự' });
@@ -494,15 +522,25 @@ exports.resetPassword = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Mật khẩu xác nhận không khớp' });
     }
 
-    const user = await User.findOne({
-      where: {
-        password_reset_token: token,
-        password_reset_expires: { [Op.gt]: new Date() },
-      },
-    });
-
-    if (!user) {
-      return res.status(400).json({ success: false, message: 'Link đặt lại mật khẩu không hợp lệ hoặc đã hết hạn' });
+    let user = null;
+    if (email && otp) {
+      if (!/^\d{6}$/.test(otp)) {
+        return res.status(400).json({ success: false, message: 'Mã OTP phải gồm đúng 6 chữ số' });
+      }
+      user = await User.findOne({ where: { email } });
+      if (!user || !verifyUserOtp(user, otp)) {
+        return res.status(400).json({ success: false, message: 'Mã OTP không chính xác hoặc đã hết hạn (5 phút)' });
+      }
+    } else {
+      user = await User.findOne({
+        where: {
+          password_reset_token: token,
+          password_reset_expires: { [Op.gt]: new Date() },
+        },
+      });
+      if (!user) {
+        return res.status(400).json({ success: false, message: 'Link đặt lại mật khẩu không hợp lệ hoặc đã hết hạn' });
+      }
     }
 
     user.password_hash = newPassword;
@@ -511,9 +549,47 @@ exports.resetPassword = async (req, res) => {
     await user.save();
     invalidateAuthUser(user.id);
 
-    return res.json({ success: true, message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập.' });
+    return res.json({ success: true, message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay.' });
   } catch (err) {
     console.error('❌ resetPassword:', err.message);
+    return res.status(500).json({ success: false, message: 'Đã có lỗi xảy ra trên hệ thống. Vui lòng thử lại sau.' });
+  }
+};
+
+// POST /api/auth/send-change-password-otp
+exports.sendChangePasswordOtp = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.user.id);
+    if (!user) return res.status(404).json({ success: false, message: 'Người dùng không tồn tại' });
+
+    const { currentPassword } = req.body || {};
+    if (user.password_hash && currentPassword) {
+      const valid = await user.comparePassword(currentPassword);
+      if (!valid) {
+        return res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không chính xác' });
+      }
+    }
+
+    const otpCode = generateOtpCode();
+    const otpHash = hashOtp(user.email, otpCode);
+    const expires = new Date(Date.now() + OTP_EXPIRES_MS);
+    await user.update({ password_reset_token: otpHash, password_reset_expires: expires });
+
+    const mailResult = await sendOtpEmail(user.email, otpCode);
+    if (mailResult.notConfigured || !mailResult.success) {
+      return res.status(500).json({
+        success: false,
+        message: mailResult.error || mailResult.message || 'Không thể gửi email mã OTP lúc này',
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: `Mã OTP xác nhận (6 chữ số) đã được gửi về ${user.email}`,
+      data: { email: user.email, expiresInSeconds: 300 },
+    });
+  } catch (err) {
+    console.error('❌ sendChangePasswordOtp:', err.message);
     return res.status(500).json({ success: false, message: 'Đã có lỗi xảy ra trên hệ thống. Vui lòng thử lại sau.' });
   }
 };
@@ -521,7 +597,7 @@ exports.resetPassword = async (req, res) => {
 // POST /api/auth/change-password
 exports.changePassword = async (req, res) => {
   try {
-    const { currentPassword, newPassword, confirmPassword } = req.body;
+    const { currentPassword, newPassword, confirmPassword, otp } = req.body;
     if (!newPassword || newPassword.length < 6) {
       return res.status(400).json({ success: false, message: 'Mật khẩu mới phải có tối thiểu 6 ký tự' });
     }
@@ -534,12 +610,17 @@ exports.changePassword = async (req, res) => {
     if (newPassword !== confirmPassword) {
       return res.status(400).json({ success: false, message: 'Mật khẩu xác nhận không khớp' });
     }
+    if (!otp || !/^\d{6}$/.test(String(otp).trim())) {
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập mã OTP 6 chữ số đã gửi về email của bạn' });
+    }
 
     const user = await User.findByPk(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: 'Người dùng không tồn tại' });
 
+    const hadPassword = !!user.password_hash;
+
     // If user already has a password, verify currentPassword
-    if (user.password_hash) {
+    if (hadPassword) {
       if (!currentPassword) {
         return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại' });
       }
@@ -549,13 +630,20 @@ exports.changePassword = async (req, res) => {
       }
     }
 
+    if (!verifyUserOtp(user, otp)) {
+      return res.status(400).json({ success: false, message: 'Mã OTP không chính xác hoặc đã hết hạn (5 phút)' });
+    }
+
     // Update password (User beforeUpdate hook hashes it automatically)
     user.password_hash = newPassword;
+    user.password_reset_token = null;
+    user.password_reset_expires = null;
     await user.save();
+    invalidateAuthUser(user.id);
 
     return res.json({
       success: true,
-      message: user.password_hash ? 'Đổi mật khẩu thành công' : 'Thiết lập mật khẩu thành công',
+      message: hadPassword ? 'Đổi mật khẩu thành công' : 'Thiết lập mật khẩu thành công',
     });
   } catch (err) {
     console.error("❌ Lỗi:", err.message);

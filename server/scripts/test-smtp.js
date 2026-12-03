@@ -3,24 +3,26 @@ const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const nodemailer = require('nodemailer');
 
-const user = process.env.EMAIL_USER;
-let pass = process.env.EMAIL_PASS;
+const user = process.env.GMAIL_USER || process.env.EMAIL_USER;
+let pass = process.env.GMAIL_APP_PASSWORD || process.env.EMAIL_PASS;
 
 console.log('--------------------------------------------------');
 console.log('📧 TaskFlow — Kiểm tra kết nối Gmail SMTP');
 console.log('--------------------------------------------------');
-console.log(`- EMAIL_USER: ${user || '(chưa cấu hình)'}`);
-console.log(`- EMAIL_PASS: ${pass ? '****** (độ dài: ' + pass.length + ' ký tự)' : '(chưa cấu hình)'}`);
+console.log(`- GMAIL_USER: ${user || '(chưa cấu hình)'}`);
+console.log(`- GMAIL_APP_PASSWORD: ${pass ? '****** (độ dài: ' + pass.length + ' ký tự)' : '(chưa cấu hình)'}`);
 
 if (!user || !pass) {
-  console.error('\n❌ LỖI: Chưa cấu hình EMAIL_USER hoặc EMAIL_PASS trong server/.env');
+  console.error('\n❌ LỖI: Chưa cấu hình GMAIL_USER hoặc GMAIL_APP_PASSWORD trong server/.env');
   process.exit(1);
 }
 
 const cleanPass = String(pass).replace(/\s+/g, '').replace(/["']/g, '');
 
 const transporter = nodemailer.createTransport({
-  service: 'gmail',
+  host: 'smtp.gmail.com',
+  port: 465,
+  secure: true,
   auth: {
     user: String(user).trim(),
     pass: cleanPass,

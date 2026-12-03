@@ -66,10 +66,20 @@ export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
   const [showCurrentPw, setShowCurrentPw] = useState(false);
   const [showNewPw, setShowNewPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [sessions, setSessions] = useState([]);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return undefined;
+    const timer = setTimeout(() => setOtpCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [otpCooldown]);
 
   // Preferences State
   const [theme, setTheme] = useState(admin?.theme_preference || localStorage.getItem('theme') || 'light');
@@ -315,6 +325,28 @@ export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) 
 
   const pwDetails = getPasswordDetails(newPassword);
 
+  const handleSendPasswordOtp = async () => {
+    if (adminData.hasPassword && !currentPassword) {
+      toast.error('Vui lòng nhập mật khẩu hiện tại trước khi lấy mã OTP');
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const { data } = await api.post('/auth/send-change-password-otp', {
+        currentPassword: currentPassword || undefined,
+      });
+      if (data.success) {
+        setOtpSent(true);
+        setOtpCooldown(60);
+        toast.success(data.message || 'Mã OTP đã được gửi về Gmail của bạn');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Không thể gửi mã OTP');
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
   // Change Password
   const handleChangePassword = async (e) => {
     e.preventDefault();
@@ -334,6 +366,10 @@ export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) 
       toast.error('Mật khẩu xác nhận không khớp');
       return;
     }
+    if (!/^\d{6}$/.test(otp.trim())) {
+      toast.error('Vui lòng nhập mã OTP 6 chữ số đã gửi về Gmail của bạn');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -341,6 +377,7 @@ export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) 
         currentPassword: currentPassword || undefined,
         newPassword,
         confirmPassword,
+        otp: otp.trim(),
       };
 
       const { data } = await api.post('/auth/change-password', payload);
@@ -349,6 +386,9 @@ export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) 
         setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
+        setOtp('');
+        setOtpSent(false);
+        setOtpCooldown(0);
         setAdminData(prev => ({ ...prev, hasPassword: true }));
       }
     } catch (err) {
@@ -1043,6 +1083,47 @@ export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) 
                         {newPassword === confirmPassword ? '✓ Mật khẩu xác nhận hoàn toàn trùng khớp' : '✕ Mật khẩu xác nhận không khớp'}
                       </div>
                     )}
+                  </div>
+
+                  {/* Xác thực mã OTP qua Gmail */}
+                  <div className="form-group">
+                    <label className="form-label">Mã xác nhận OTP qua Gmail (6 chữ số) *</label>
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        className="form-input"
+                        style={{ flex: 1, letterSpacing: '0.2em', fontWeight: 700 }}
+                        placeholder="Nhập 6 chữ số OTP..."
+                        value={otp}
+                        onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={handleSendPasswordOtp}
+                        disabled={otpSending || otpCooldown > 0}
+                        style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                      >
+                        <MailIcon size={15} />
+                        <span>
+                          {otpSending
+                            ? 'Đang gửi...'
+                            : otpCooldown > 0
+                            ? `Gửi lại (${otpCooldown}s)`
+                            : otpSent
+                            ? 'Gửi lại OTP'
+                            : 'Gửi mã OTP'}
+                        </span>
+                      </button>
+                    </div>
+                    <div style={{ fontSize: '0.73rem', color: otpSent ? '#10b981' : 'var(--text-muted)', marginTop: 6 }}>
+                      {otpSent
+                        ? `✓ Đã gửi mã OTP (hiệu lực 5 phút) tới email: ${adminData.email}`
+                        : `Bấm "Gửi mã OTP" để nhận mã xác thực gửi về email ${adminData.email || 'của bạn'}.`}
+                    </div>
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.25rem' }}>

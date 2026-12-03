@@ -61,7 +61,6 @@ router.post(
 router.post(
   '/reset-password',
   [
-    body('token').notEmpty().withMessage('Token không hợp lệ'),
     body('new_password').isLength({ min: 6 }).withMessage('Mật khẩu tối thiểu 6 ký tự'),
     body('confirm_password').custom((val, { req }) => {
       if (val !== req.body.new_password) throw new Error('Mật khẩu xác nhận không khớp');
@@ -139,6 +138,7 @@ router.post(
   authCtrl.uploadAvatar
 );
 router.delete('/avatar', authenticate, authCtrl.deleteAvatar);
+router.post('/send-change-password-otp', authenticate, authCtrl.sendChangePasswordOtp);
 router.post('/change-password', authenticate, authCtrl.changePassword);
 router.get('/sessions', authenticate, authCtrl.getSessions);
 

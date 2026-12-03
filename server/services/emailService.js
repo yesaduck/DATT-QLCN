@@ -2,26 +2,65 @@
 const nodemailer = require('nodemailer');
 
 /**
- * Khởi tạo transporter cho Gmail SMTP
+ * Lấy thông tin đăng nhập Gmail SMTP từ biến môi trường
  */
-const getTransporter = () => {
-  const user = process.env.EMAIL_USER;
-  const pass = process.env.EMAIL_PASS;
+const getMailCredentials = () => {
+  const user = process.env.GMAIL_USER || process.env.EMAIL_USER;
+  const pass = process.env.GMAIL_APP_PASSWORD || process.env.EMAIL_PASS;
 
   if (!user || !pass || user.includes('YOUR_') || pass.includes('YOUR_')) {
     return null;
   }
 
-  // Tự động làm sạch App Password (xóa khoảng trắng và dấu ngoặc kép nếu user copy nguyên khối 16 ký tự từ Google)
-  const cleanPass = String(pass).replace(/\s+/g, '').replace(/["']/g, '');
+  return {
+    user: String(user).trim(),
+    // Tự động làm sạch App Password (xóa khoảng trắng và dấu ngoặc kép nếu copy nguyên khối 16 ký tự từ Google)
+    pass: String(pass).replace(/\s+/g, '').replace(/["']/g, ''),
+  };
+};
+
+/**
+ * Khởi tạo transporter cho Gmail SMTP (smtp.gmail.com, cổng 465, SSL)
+ */
+const getTransporter = () => {
+  const creds = getMailCredentials();
+  if (!creds) {
+    return null;
+  }
 
   return nodemailer.createTransport({
-    service: 'gmail',
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
     auth: {
-      user: String(user).trim(),
-      pass: cleanPass, // Mật khẩu ứng dụng (App Password 16 ký tự của Google)
+      user: creds.user,
+      pass: creds.pass,
     },
   });
+};
+
+/**
+ * Tạo cấu hình gửi email tự động (No-Reply) dùng chung
+ */
+const buildAutoMailOptions = ({ to, subject, html, text }) => {
+  const creds = getMailCredentials();
+  const fromName = String(process.env.MAIL_FROM_NAME || 'TaskFlow (No-Reply)').trim();
+  const fromAddress = String(process.env.MAIL_FROM_ADDRESS || creds?.user || '').trim();
+  const replyTo = String(process.env.MAIL_REPLY_TO || 'no-reply@taskflow.vn').trim();
+
+  return {
+    from: `"${fromName}" <${fromAddress}>`,
+    replyTo,
+    to,
+    subject,
+    ...(html ? { html } : {}),
+    ...(text ? { text } : {}),
+    headers: {
+      'Auto-Submitted': 'auto-generated',
+      'X-Auto-Response-Suppress': 'All',
+      Precedence: 'bulk',
+    },
+  };
 };
 
 /**
@@ -145,7 +184,7 @@ const sendDueTasksReminder = async (toEmail, userName, tasks) => {
               <!-- Footer -->
               <tr style="background-color: #f9fafb; border-top: 1px solid #e5e7eb;">
                 <td style="padding: 16px 32px; text-align: center; font-size: 12px; color: #9ca3af;">
-                  <p style="margin: 0 0 4px 0;">Email này được gửi tự động bởi hệ thống Quản trị công việc TaskFlow.</p>
+                  <p style="margin: 0 0 4px 0;">Đây là email tự động (No-Reply) từ hệ thống Quản trị công việc TaskFlow. Vui lòng không trả lời email này.</p>
                   <p style="margin: 0;">Nếu đã hoàn thành nhiệm vụ, vui lòng tick chọn hoàn thành trên giao diện web để cập nhật Burndown Chart.</p>
                 </td>
               </tr>
@@ -159,12 +198,13 @@ const sendDueTasksReminder = async (toEmail, userName, tasks) => {
   `;
 
   try {
-    const info = await transporter.sendMail({
-      from: `"TaskFlow Notification" <${process.env.EMAIL_USER}>`,
-      to: toEmail,
-      subject: `[TaskFlow] ⚠️ Bạn có ${tasks.length} nhiệm vụ sắp hết hạn trong 2 ngày tới`,
-      html: htmlContent,
-    });
+    const info = await transporter.sendMail(
+      buildAutoMailOptions({
+        to: toEmail,
+        subject: `[TaskFlow] ⚠️ Bạn có ${tasks.length} nhiệm vụ sắp hết hạn trong 2 ngày tới`,
+        html: htmlContent,
+      })
+    );
     console.log(`✅ [EmailService] Đã gửi email nhắc nhở đến: ${toEmail} (MessageId: ${info.messageId})`);
     return { success: true, messageId: info.messageId };
   } catch (err) {
@@ -179,7 +219,7 @@ const sendPasswordResetEmail = async (toEmail, userName, resetUrl) => {
     return {
       success: false,
       notConfigured: true,
-      message: 'Chưa cấu hình EMAIL_USER / EMAIL_PASS trên server',
+      message: 'Chưa cấu hình GMAIL_USER / GMAIL_APP_PASSWORD trên server',
     };
   }
 
@@ -193,17 +233,18 @@ const sendPasswordResetEmail = async (toEmail, userName, resetUrl) => {
           Đặt lại mật khẩu
         </a>
       </p>
-      <p style="font-size:12px;color:#6b7280;">Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>
+      <p style="font-size:12px;color:#6b7280;">Đây là email tự động (No-Reply), vui lòng không trả lời. Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>
     </div>
   `;
 
   try {
-    const info = await transporter.sendMail({
-      from: `"TaskFlow" <${process.env.EMAIL_USER}>`,
-      to: toEmail,
-      subject: '[TaskFlow] Đặt lại mật khẩu',
-      html: htmlContent,
-    });
+    const info = await transporter.sendMail(
+      buildAutoMailOptions({
+        to: toEmail,
+        subject: '[TaskFlow] Đặt lại mật khẩu',
+        html: htmlContent,
+      })
+    );
     return { success: true, messageId: info.messageId };
   } catch (err) {
     console.error('❌ [EmailService] reset password:', err.message);
@@ -211,8 +252,53 @@ const sendPasswordResetEmail = async (toEmail, userName, resetUrl) => {
   }
 };
 
+/**
+ * Gửi email mã xác thực OTP
+ * @param {string} toEmail - Địa chỉ email người nhận
+ * @param {string} otpCode - Mã OTP
+ */
+const sendOtpEmail = async (toEmail, otpCode) => {
+  const transporter = getTransporter();
+  if (!transporter) {
+    console.warn('⚠️ [EmailService] Chưa cấu hình GMAIL_USER hoặc GMAIL_APP_PASSWORD trong .env.');
+    return {
+      success: false,
+      notConfigured: true,
+      message: 'Chưa cấu hình GMAIL_USER / GMAIL_APP_PASSWORD trên server',
+    };
+  }
+
+  try {
+    const info = await transporter.sendMail(
+      buildAutoMailOptions({
+        to: toEmail,
+        subject: '[TaskFlow] Mã xác thực OTP của bạn',
+        html: `
+          <div style="font-family:Segoe UI,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:10px;">
+            <h2 style="color:#4f46e5;margin-top:0;">Mã xác thực OTP — TaskFlow</h2>
+            <p>Mã OTP của bạn là:</p>
+            <div style="font-size:28px;font-weight:700;letter-spacing:6px;color:#111827;background:#f3f4f6;padding:14px 20px;border-radius:8px;text-align:center;margin:16px 0;">
+              ${otpCode}
+            </div>
+            <p>Mã có hiệu lực trong <strong>5 phút</strong>. Vui lòng không chia sẻ mã này cho bất kỳ ai.</p>
+            <hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0;" />
+            <p style="font-size:12px;color:#6b7280;margin-bottom:0;">Đây là email tự động (No-Reply) từ hệ thống TaskFlow. Vui lòng không trả lời email này.</p>
+          </div>
+        `,
+      })
+    );
+    return { success: true, messageId: info.messageId };
+  } catch (err) {
+    console.error('❌ [EmailService] sendOtpEmail:', err.message);
+    return { success: false, error: err.message };
+  }
+};
+
 module.exports = {
+  getMailCredentials,
   getTransporter,
+  buildAutoMailOptions,
   sendDueTasksReminder,
   sendPasswordResetEmail,
+  sendOtpEmail,
 };

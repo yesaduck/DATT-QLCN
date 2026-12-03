@@ -435,15 +435,16 @@ exports.triggerDueReminders = async (req, res) => {
 // POST /api/admin/test-email (Kiểm tra kết nối và gửi thử 1 email qua Gmail SMTP)
 exports.testEmail = async (req, res) => {
   try {
-    const { getTransporter } = require('../services/emailService');
+    const { getTransporter, getMailCredentials, buildAutoMailOptions } = require('../services/emailService');
     const targetEmail = req.body?.email || req.admin?.email;
     const transporter = getTransporter();
+    const senderEmail = getMailCredentials()?.user;
 
-    if (!transporter) {
+    if (!transporter || !senderEmail) {
       return res.status(400).json({
         success: false,
-        message: 'Chưa cấu hình EMAIL_USER hoặc EMAIL_PASS trong file .env trên server.',
-        help: 'Vào Google Account > Security > 2-Step Verification > App Passwords để tạo mật khẩu ứng dụng 16 ký tự và điền vào EMAIL_PASS.',
+        message: 'Chưa cấu hình GMAIL_USER hoặc GMAIL_APP_PASSWORD trong file .env trên server.',
+        help: 'Vào Google Account > Security > 2-Step Verification > App Passwords để tạo mật khẩu ứng dụng 16 ký tự và điền vào GMAIL_APP_PASSWORD.',
       });
     }
 
@@ -458,25 +459,26 @@ exports.testEmail = async (req, res) => {
     await transporter.verify();
 
     // Send a test mail
-    const info = await transporter.sendMail({
-      from: `"TaskFlow Notification" <${process.env.EMAIL_USER}>`,
-      to: targetEmail,
-      subject: '[TaskFlow] Kiểm tra cấu hình Email thành công ✅',
-      html: `
+    const info = await transporter.sendMail(
+      buildAutoMailOptions({
+        to: targetEmail,
+        subject: '[TaskFlow] Kiểm tra cấu hình Email thành công ✅',
+        html: `
         <div style="font-family: Arial, sans-serif; padding: 24px; color: #333; max-width: 560px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px;">
           <h2 style="color: #4f46e5; margin-top: 0;">🎉 Kết nối Email TaskFlow thành công!</h2>
           <p>Xin chào, email này xác nhận rằng hệ thống gửi mail SMTP của TaskFlow đã được cấu hình chính xác.</p>
           <div style="background: #f8fafc; border-left: 4px solid #4f46e5; padding: 12px 16px; margin: 16px 0;">
             <p style="margin: 4px 0;"><strong>Thời gian gửi:</strong> ${new Date().toLocaleString('vi-VN')}</p>
-            <p style="margin: 4px 0;"><strong>Tài khoản gửi:</strong> ${process.env.EMAIL_USER}</p>
+            <p style="margin: 4px 0;"><strong>Tài khoản gửi:</strong> ${senderEmail}</p>
             <p style="margin: 4px 0;"><strong>Tài khoản nhận:</strong> ${targetEmail}</p>
           </div>
-          <p>Từ giờ, tính năng <strong>nhắc nhở nhiệm vụ sắp hết hạn (trước 2 ngày lúc 08:00 hàng ngày)</strong> và <strong>quên mật khẩu</strong> sẽ hoạt động ổn định và tự động gửi thư cho bạn.</p>
+          <p>Từ giờ, tính năng <strong>nhắc nhở nhiệm vụ sắp hết hạn (trước 2 ngày lúc 08:00 hàng ngày)</strong> và <strong>mã OTP đổi/quên mật khẩu</strong> sẽ hoạt động ổn định và tự động gửi thư cho bạn.</p>
           <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
-          <p style="font-size: 12px; color: #94a3b8; margin-bottom: 0;">TaskFlow Notifications &bull; Automated System</p>
+          <p style="font-size: 12px; color: #94a3b8; margin-bottom: 0;">Đây là email tự động (No-Reply) từ TaskFlow. Vui lòng không trả lời email này.</p>
         </div>
       `,
-    });
+      })
+    );
 
     return res.json({
       success: true,
