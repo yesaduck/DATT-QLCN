@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import ConfirmModal from '../components/ConfirmModal';
 import TaskHistoryModal from '../components/TaskHistoryModal';
 import TaskDateHistoryModal from '../components/TaskDateHistoryModal';
+import NotificationCenter from '../components/NotificationCenter';
 import ModalOverlay from '../../components/ModalOverlay';
 
 const STATUS_COLUMNS = [
@@ -2904,6 +2905,7 @@ export default function ProjectDetailPage({ project: initialProject, onBack }) {
               ➕ Task
             </button>
           )}
+          <NotificationCenter />
         </div>
       </div>
 

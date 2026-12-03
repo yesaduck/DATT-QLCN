@@ -29,6 +29,10 @@ async function ensureSchema(sequelize) {
     }
   }
 
+  if (!(await tableExists(qi, 'notifications'))) {
+    await sequelize.models.Notification.sync();
+  }
+
   if (await tableExists(qi, 'categories')) {
     const catCols = await qi.describeTable('categories');
     if (!catCols.icon) {

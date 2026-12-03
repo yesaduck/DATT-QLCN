@@ -9,6 +9,7 @@ const Comment = require('./Comment');
 const ActivityLog = require('./ActivityLog');
 const Sprint = require('./Sprint');
 const TaskHistory = require('./TaskHistory');
+const Notification = require('./Notification');
 
 // ── User ↔ Task ──────────────────────────────────────────────
 User.hasMany(Task, { foreignKey: 'user_id', onDelete: 'CASCADE' });
@@ -64,6 +65,12 @@ TaskHistory.belongsTo(User, { foreignKey: 'user_id', as: 'editor' });
 User.hasMany(Task, { foreignKey: 'last_edited_by', as: 'lastEditedTasks' });
 Task.belongsTo(User, { foreignKey: 'last_edited_by', as: 'lastEditor' });
 
+// ── Notifications ────────────────────────────────────────────
+User.hasMany(Notification, { foreignKey: 'user_id', onDelete: 'CASCADE' });
+Notification.belongsTo(User, { foreignKey: 'user_id', as: 'recipient' });
+Task.hasMany(Notification, { foreignKey: 'task_id', onDelete: 'SET NULL' });
+Notification.belongsTo(Task, { foreignKey: 'task_id', as: 'task' });
+
 module.exports = {
   sequelize,
   User,
@@ -75,4 +82,5 @@ module.exports = {
   ActivityLog,
   Sprint,
   TaskHistory,
+  Notification,
 };

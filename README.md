@@ -84,6 +84,7 @@ Dự án được xây dựng và hoàn thiện bởi nhóm sinh viên thuộc n
 - **Phân loại đa chiều:** Gán danh mục tùy biến màu sắc, thiết lập độ ưu tiên (Thấp, Trung bình, Cao), ngày đến hạn (Due Date).
 - **Bộ lọc & Tìm kiếm thông minh:** Tìm kiếm từ khóa thời gian thực; lọc theo thời gian (`today`, `week`, `month`, `overdue`), lọc theo trạng thái và theo danh mục.
 - **Cơ chế Streak Tracker (Chuỗi ngày chăm chỉ):** Tính toán chuỗi ngày hoàn thành công việc liên tục theo chuẩn GitHub/Todoist, tự động bù trừ múi giờ cục bộ (`tz_offset`, hỗ trợ chuẩn múi giờ Việt Nam UTC+7).
+- **Trung tâm thông báo:** Lưu nhắc việc đến hạn trong 48 giờ và công việc quá hạn; hiển thị số chưa đọc, rung chuông nhẹ và đánh dấu đã đọc khi mở danh sách. Tôn trọng tùy chọn `due_date_alerts`.
 - **Lịch sử thay đổi (Audit Log) & Bình luận:** Lưu vết mọi thao tác chỉnh sửa nhiệm vụ và cho phép đính kèm ghi chú/bình luận trao đổi.
 
 ### 👥 3.3. Quản lý dự án nhóm & Phương pháp Agile (Team Projects & Kanban)
@@ -170,7 +171,7 @@ PROJECT-TT/
 │   │   │   ├── pages/          # AdminDashboard, UsersPage, TasksPage, SystemPage
 │   │   │   └── services/       # adminApiService gọi API quản trị
 │   │   ├── user/               # Giao diện & nghiệp vụ người dùng cuối
-│   │   │   ├── components/     # Sidebar, TaskModal, BurndownChart, HistoryModal
+│   │   │   ├── components/     # Sidebar, NotificationCenter, TaskModal, BurndownChart, HistoryModal
 │   │   │   ├── context/        # AuthContext (quản lý phiên đăng nhập user)
 │   │   │   ├── pages/          # Dashboard, Login, Register, ForgotPassword, Projects
 │   │   │   └── services/       # api.js, projectService.js
@@ -180,10 +181,10 @@ PROJECT-TT/
 │   └── vite.config.js
 ├── server/                     # Mã nguồn Backend (Node.js + Express 5)
 │   ├── config/                 # Cấu hình Database Sequelize & kết nối MySQL
-│   ├── controllers/            # Bộ điều khiển logic (auth, task, project, admin)
+│   ├── controllers/            # Bộ điều khiển logic (auth, task, project, notification, admin)
 │   ├── middleware/             # Middleware xác thực JWT, phân quyền, validate dữ liệu
-│   ├── models/                 # Lược đồ thực thể CSDL (User, Task, Project, Sprint, ...)
-│   ├── routes/                 # Định tuyến API RESTful (/api/auth, /api/tasks, ...)
+│   ├── models/                 # Lược đồ thực thể CSDL (User, Task, Notification, Project, ...)
+│   ├── routes/                 # Định tuyến API RESTful (/api/auth, /api/tasks, /api/notifications, ...)
 │   ├── services/               # Dịch vụ gửi email, thuật toán Streak, scheduler
 │   ├── server.js               # Điểm khởi chạy máy chủ Express
 │   └── package.json
@@ -292,6 +293,22 @@ npm run dev
 ```
 - Ứng dụng client sẽ hiển thị tại: `http://localhost:5173`
 
+### Khởi chạy nhanh (2 cửa sổ terminal)
+
+Từ thư mục gốc của dự án, mở **hai cửa sổ PowerShell**. Chạy mỗi lệnh trong một cửa sổ:
+
+**Terminal 1 — Backend:**
+```powershell
+Set-Location .\server; npm run dev
+```
+
+**Terminal 2 — Frontend:**
+```powershell
+Set-Location .\client; npm run dev
+```
+
+Đảm bảo MySQL đang chạy và cấu hình `server/.env` trước khi khởi động backend. Mở ứng dụng tại `http://localhost:5173`.
+
 ---
 
 ## 8. Danh Mục API Backend (Endpoints)
@@ -315,6 +332,8 @@ Dưới đây là tóm tắt các endpoint API chính được hỗ trợ trong 
 | | `PATCH` | `/api/tasks/:id/toggle` | Đánh dấu hoàn thành / chưa hoàn thành nhiệm vụ | Bearer JWT |
 | | `DELETE` | `/api/tasks/:id` | Xóa nhiệm vụ | Bearer JWT |
 | | `GET` | `/api/tasks/streak` | Tính toán chuỗi ngày hoàn thành liên tục (`tz_offset`) | Bearer JWT |
+| **Thông báo (Notifications)** | `GET` | `/api/notifications?tz_offset=-420` | Lấy lịch sử nhắc hạn và số thông báo chưa đọc | Bearer JWT |
+| | `PATCH` | `/api/notifications/read-all` | Đánh dấu toàn bộ thông báo đã đọc | Bearer JWT |
 | **Danh mục (Categories)** | `GET` | `/api/categories` | Lấy toàn bộ danh mục của người dùng | Bearer JWT |
 | | `POST` | `/api/categories` | Tạo danh mục mới kèm mã màu đại diện | Bearer JWT |
 | **Dự án (Projects)** | `GET` | `/api/projects` | Lấy danh sách dự án người dùng tham gia | Bearer JWT |

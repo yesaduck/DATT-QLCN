@@ -91,10 +91,38 @@ export default function Sidebar({
     localStorage.setItem('theme', theme);
   }, [theme]);
 
-  const toggleTheme = () => {
+  const toggleTheme = (event) => {
     const nextTheme = theme === 'light' ? 'dark' : 'light';
-    setTheme(nextTheme);
-    window.dispatchEvent(new CustomEvent('theme-change', { detail: nextTheme }));
+    const root = document.documentElement;
+    const buttonBounds = event.currentTarget.getBoundingClientRect();
+    const x = event.detail === 0 ? buttonBounds.left + buttonBounds.width / 2 : event.clientX;
+    const y = event.detail === 0 ? buttonBounds.top + buttonBounds.height / 2 : event.clientY;
+    const farthestX = Math.max(x, window.innerWidth - x);
+    const farthestY = Math.max(y, window.innerHeight - y);
+
+    root.style.setProperty('--theme-reveal-x', `${x}px`);
+    root.style.setProperty('--theme-reveal-y', `${y}px`);
+    root.style.setProperty('--theme-reveal-radius', `${Math.hypot(farthestX, farthestY)}px`);
+
+    const applyTheme = () => {
+      if (nextTheme === 'dark') {
+        root.setAttribute('data-theme', 'dark');
+      } else {
+        root.removeAttribute('data-theme');
+      }
+      setTheme(nextTheme);
+      window.dispatchEvent(new CustomEvent('theme-change', { detail: nextTheme }));
+    };
+
+    if (
+      typeof document.startViewTransition !== 'function' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      applyTheme();
+      return;
+    }
+
+    document.startViewTransition(applyTheme);
   };
 
   const handleLogout = async () => {
@@ -422,100 +450,43 @@ export default function Sidebar({
           </div>
         )}
 
-        {/* User Card & Settings */}
-        <div style={{ padding: '0.5rem 0.75rem', borderTop: '1px solid var(--border)' }}>
-          <div
+        {/* Open settings from the profile card; keep logout visible below it. */}
+        <div className="sidebar-account-footer">
+          <button
+            type="button"
             className="sidebar-user"
             onClick={() => setShowAccountModal(true)}
-            style={{
-              margin: 0,
-              marginBottom: '0.45rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '0.55rem 0.65rem',
-              borderRadius: 8,
-              transition: 'all 0.15s ease',
-            }}
-            title="Nhấn để mở Cài đặt tài khoản & Hồ sơ"
+            title="Mở hồ sơ và cài đặt tài khoản"
+            aria-label="Mở hồ sơ và cài đặt tài khoản"
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', overflow: 'hidden' }}>
-              <div className="user-avatar" style={{ width: 34, height: 34, flexShrink: 0 }}>
-                {displayUser?.avatar_url ? (
-                  <img src={displayUser.avatar_url} alt="avatar" />
-                ) : (
-                  initials
-                )}
+            <div className="user-avatar" style={{ width: 34, height: 34, flexShrink: 0 }}>
+              {displayUser?.avatar_url ? (
+                <img src={displayUser.avatar_url} alt="" />
+              ) : (
+                initials
+              )}
+            </div>
+            <div className="user-info">
+              <div className="user-name">
+                {displayUser?.name || displayUser?.email}
               </div>
-              <div className="user-info" style={{ overflow: 'hidden' }}>
-                <div className="user-name" style={{ fontSize: '0.85rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {displayUser?.name || displayUser?.email}
-                </div>
-                <div className="user-role" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {displayUser?.email}
-                </div>
+              <div className="user-role">
+                {displayUser?.email}
               </div>
             </div>
-            <span
-              style={{
-                fontSize: '0.9rem',
-                color: 'var(--text-muted)',
-                padding: '4px',
-                borderRadius: '6px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              title="Cài đặt"
-            >
+            <span className="sidebar-profile-settings-icon" aria-hidden="true">
               <SettingsIcon size={16} />
             </span>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
-            <button
-              className="btn btn-ghost btn-sm"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.35rem',
-                padding: '0.45rem 0.35rem',
-                fontSize: '0.78rem',
-                whiteSpace: 'nowrap',
-                borderRadius: 6,
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border)',
-              }}
-              onClick={() => setShowAccountModal(true)}
-              title="Mở hồ sơ và cài đặt tài khoản"
-            >
-              <SettingsIcon size={14} />
-              <span>Cài đặt</span>
-            </button>
-            <button
-              className="btn btn-ghost btn-sm"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.35rem',
-                padding: '0.45rem 0.35rem',
-                fontSize: '0.78rem',
-                whiteSpace: 'nowrap',
-                borderRadius: 6,
-                color: 'var(--danger)',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border)',
-              }}
-              onClick={handleLogout}
-              title="Đăng xuất khỏi hệ thống"
-            >
-              <LogOutIcon size={14} />
-              <span>Đăng xuất</span>
-            </button>
-          </div>
+          </button>
+          <button
+            type="button"
+            className="sidebar-logout-button"
+            onClick={handleLogout}
+            title="Đăng xuất khỏi hệ thống"
+          >
+            <LogOutIcon size={16} />
+            <span>Đăng xuất</span>
+          </button>
         </div>
       </aside>
 

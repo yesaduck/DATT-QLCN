@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { projectService } from '../services/projectService';
 import toast from 'react-hot-toast';
 import ModalOverlay from '../../components/ModalOverlay';
+import NotificationCenter from '../components/NotificationCenter';
 import {
   FolderKanbanIcon,
   PlusIcon,
@@ -270,6 +271,7 @@ export default function ProjectsPage({ onSelectProject }) {
             <PlusIcon size={16} />
             <span>Tạo Project</span>
           </button>
+          <NotificationCenter />
         </div>
       </div>
 

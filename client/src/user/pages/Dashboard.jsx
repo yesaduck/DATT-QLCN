@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import Sidebar from '../components/Sidebar';
+import NotificationCenter from '../components/NotificationCenter';
 import TaskModal from '../components/TaskModal';
 import TaskHistoryModal from '../components/TaskHistoryModal';
 import TaskDateHistoryModal from '../components/TaskDateHistoryModal';
@@ -654,11 +655,14 @@ export default function Dashboard() {
               id="add-task-btn"
               className="btn btn-primary"
               onClick={handleAddNew}
+              title="Thêm nhiệm vụ"
+              aria-label="Thêm nhiệm vụ"
               style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
             >
               <PlusIcon size={16} />
               <span>Thêm nhiệm vụ</span>
             </button>
+            <NotificationCenter />
           </div>
         </header>
 
