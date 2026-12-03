@@ -53,6 +53,12 @@ router.post('/register', validateRegister, authCtrl.register);
 router.post('/login', validateLogin, authCtrl.login);
 
 router.post(
+  '/send-otp',
+  [body('email').isEmail().withMessage('Email không hợp lệ'), handleValidation],
+  authCtrl.sendOtp
+);
+
+router.post(
   '/forgot-password',
   [body('email').isEmail().withMessage('Email không hợp lệ'), handleValidation],
   authCtrl.forgotPassword

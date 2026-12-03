@@ -1,90 +1,125 @@
 'use strict';
-const nodemailer = require('nodemailer');
+const sgMail = require('@sendgrid/mail');
+
+let configuredApiKey = null;
 
 /**
- * Lấy thông tin đăng nhập Gmail SMTP từ biến môi trường
+ * Đọc cấu hình SendGrid từ biến môi trường và đồng bộ API Key
  */
-const getMailCredentials = () => {
-  const user = process.env.GMAIL_USER || process.env.EMAIL_USER;
-  const pass = process.env.GMAIL_APP_PASSWORD || process.env.EMAIL_PASS;
+const getSendGridConfig = () => {
+  const apiKey = String(process.env.SENDGRID_API_KEY || '').trim();
+  const fromEmail = String(
+    process.env.SENDGRID_FROM_EMAIL || process.env.MAIL_FROM_ADDRESS || ''
+  ).trim();
 
-  if (!user || !pass || user.includes('YOUR_') || pass.includes('YOUR_')) {
+  if (!apiKey || !fromEmail || apiKey.includes('YOUR_') || fromEmail.includes('YOUR_')) {
     return null;
+  }
+
+  if (configuredApiKey !== apiKey) {
+    sgMail.setApiKey(apiKey);
+    configuredApiKey = apiKey;
   }
 
   return {
-    user: String(user).trim(),
-    // Tự động làm sạch App Password (xóa khoảng trắng và dấu ngoặc kép nếu copy nguyên khối 16 ký tự từ Google)
-    pass: String(pass).replace(/\s+/g, '').replace(/["']/g, ''),
+    apiKey,
+    fromEmail,
+    fromName: String(process.env.MAIL_FROM_NAME || 'TaskFlow (No-Reply)').trim(),
+    replyTo: String(process.env.MAIL_REPLY_TO || 'no-reply@taskflow.vn').trim(),
   };
 };
 
+const isEmailConfigured = () => !!getSendGridConfig();
+const getFromEmail = () => getSendGridConfig()?.fromEmail || null;
+
 /**
- * Khởi tạo transporter cho Gmail SMTP (smtp.gmail.com, cổng 465, SSL)
+ * Trích xuất lỗi rõ ràng từ phản hồi SendGrid API
  */
-const getTransporter = () => {
-  const creds = getMailCredentials();
-  if (!creds) {
-    return null;
+const extractSendGridError = (err) => {
+  const apiErrors = err?.response?.body?.errors;
+  if (Array.isArray(apiErrors) && apiErrors.length > 0) {
+    return apiErrors.map((e) => e.message).join('; ');
+  }
+  return err?.message || 'Lỗi gửi email qua SendGrid';
+};
+
+/**
+ * Hàm gửi email tự động (No-Reply) dùng chung qua SendGrid HTTPS API (cổng 443)
+ */
+const sendViaSendGrid = async ({ to, fromName, subject, html }) => {
+  const cfg = getSendGridConfig();
+  if (!cfg) {
+    console.warn('⚠️ [EmailService] Chưa cấu hình SENDGRID_API_KEY hoặc SENDGRID_FROM_EMAIL trong .env.');
+    return {
+      success: false,
+      notConfigured: true,
+      message: 'Chưa cấu hình SENDGRID_API_KEY hoặc SENDGRID_FROM_EMAIL trên server.',
+    };
   }
 
-  return nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
-    auth: {
-      user: creds.user,
-      pass: creds.pass,
-    },
+  try {
+    const [response] = await sgMail.send({
+      to,
+      from: {
+        email: cfg.fromEmail,
+        name: fromName || cfg.fromName,
+      },
+      replyTo: cfg.replyTo,
+      subject,
+      html,
+      headers: {
+        'Auto-Submitted': 'auto-generated',
+        'X-Auto-Response-Suppress': 'All',
+        Precedence: 'bulk',
+      },
+    });
+    const messageId = response?.headers?.['x-message-id'] || 'sendgrid-ok';
+    return { success: true, messageId };
+  } catch (err) {
+    const errorMsg = extractSendGridError(err);
+    console.error(`❌ [SendGrid] Gửi tới ${to} thất bại:`, errorMsg);
+    return { success: false, error: errorMsg };
+  }
+};
+
+/**
+ * 1. Gửi mã OTP xác thực 6 chữ số (hiệu lực 5 phút)
+ */
+const sendOtpEmail = async (toEmail, otpCode) => {
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 10px;">
+      <h2 style="color: #2563eb; margin-top: 0;">Xác thực tài khoản TaskFlow</h2>
+      <p>Mã OTP của bạn là:</p>
+      <div style="font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #111827; background: #f3f4f6; padding: 14px 20px; border-radius: 8px; text-align: center; margin: 16px 0;">
+        ${otpCode}
+      </div>
+      <p style="color: #4b5563; font-size: 13px;">Mã có hiệu lực trong vòng <strong>5 phút</strong>. Vui lòng không chia sẻ mã này cho bất kỳ ai.</p>
+      <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
+      <p style="color: #9ca3af; font-size: 12px; margin-bottom: 0;">Đây là email tự động (No-Reply) từ hệ thống TaskFlow. Vui lòng không trả lời email này.</p>
+    </div>
+  `;
+
+  return sendViaSendGrid({
+    to: toEmail,
+    fromName: process.env.MAIL_FROM_NAME || 'TaskFlow Security (No-Reply)',
+    subject: `[TaskFlow] Mã xác thực OTP của bạn là ${otpCode}`,
+    html,
   });
 };
 
 /**
- * Tạo cấu hình gửi email tự động (No-Reply) dùng chung
+ * 2. Gửi email cảnh báo nhiệm vụ sắp hết hạn (trong vòng 2 ngày)
  */
-const buildAutoMailOptions = ({ to, subject, html, text }) => {
-  const creds = getMailCredentials();
-  const fromName = String(process.env.MAIL_FROM_NAME || 'TaskFlow (No-Reply)').trim();
-  const fromAddress = String(process.env.MAIL_FROM_ADDRESS || creds?.user || '').trim();
-  const replyTo = String(process.env.MAIL_REPLY_TO || 'no-reply@taskflow.vn').trim();
-
-  return {
-    from: `"${fromName}" <${fromAddress}>`,
-    replyTo,
-    to,
-    subject,
-    ...(html ? { html } : {}),
-    ...(text ? { text } : {}),
-    headers: {
-      'Auto-Submitted': 'auto-generated',
-      'X-Auto-Response-Suppress': 'All',
-      Precedence: 'bulk',
-    },
-  };
-};
-
-/**
- * Gửi email cảnh báo nhiệm vụ sắp hết hạn (trong vòng 2 ngày)
- * @param {string} toEmail - Địa chỉ email người nhận
- * @param {string} userName - Tên người dùng
- * @param {Array} tasks - Danh sách nhiệm vụ sắp hết hạn
- */
-const sendDueTasksReminder = async (toEmail, userName, tasks) => {
-  const transporter = getTransporter();
-  if (!transporter) {
-    console.warn('⚠️ [EmailService] Chưa cấu hình EMAIL_USER hoặc EMAIL_PASS trong .env. Bỏ qua gửi email.');
-    return {
-      success: false,
-      message: 'Chưa cấu hình tài khoản gửi mail trong backend (.env EMAIL_USER, EMAIL_PASS)',
-      notConfigured: true,
-    };
-  }
-
+const sendTaskReminderEmail = async (toEmail, userName, tasks) => {
   if (!tasks || tasks.length === 0) {
     return { success: true, message: 'Không có nhiệm vụ nào sắp hết hạn' };
   }
 
-  const frontendUrl = process.env.USER_FRONTEND_URL || 'http://localhost:5173';
+  const frontendUrl = (
+    process.env.CLIENT_URL ||
+    process.env.USER_FRONTEND_URL ||
+    'https://datt-qlcn.vercel.app'
+  ).replace(/\/$/, '');
 
   const priorityLabels = {
     urgent: { text: 'Khẩn cấp', color: '#ef4444' },
@@ -95,12 +130,12 @@ const sendDueTasksReminder = async (toEmail, userName, tasks) => {
 
   const tasksHtml = tasks
     .map((task) => {
-      const pInfo = priorityLabels[task.priority] || { text: task.priority, color: '#6b7280' };
+      const pInfo = priorityLabels[task.priority] || { text: task.priority || 'Bình thường', color: '#6b7280' };
       const dueDateStr = task.due_date ? new Date(task.due_date).toLocaleDateString('vi-VN') : 'Không có';
-      
+
       return `
         <tr style="border-bottom: 1px solid #e5e7eb;">
-          <td style="padding: 10px 12px; font-weight: 600; color: #0078d4;">#${task.id}</td>
+          <td style="padding: 10px 12px; font-weight: 600; color: #2563eb;">#${task.id}</td>
           <td style="padding: 10px 12px; color: #1f2937;">
             <div style="font-weight: 600;">${task.title}</div>
             ${task.description ? `<div style="font-size: 12px; color: #6b7280; margin-top: 2px;">${task.description.substring(0, 80)}${task.description.length > 80 ? '...' : ''}</div>` : ''}
@@ -118,187 +153,112 @@ const sendDueTasksReminder = async (toEmail, userName, tasks) => {
     })
     .join('');
 
-  const htmlContent = `
-    <!DOCTYPE html>
-    <html lang="vi">
-    <head>
-      <meta charset="UTF-8">
-      <title>Cảnh báo nhiệm vụ sắp hết hạn</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f6f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-      <table width="100%" cellpadding="0" cellspacing="0" style="padding: 24px 0;">
-        <tr>
-          <td align="center">
-            <table width="640" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06); border: 1px solid #e5e7eb;">
-              
-              <!-- Azure DevOps Style Header -->
-              <tr style="background: linear-gradient(135deg, #0078d4 0%, #005a9e 100%);">
-                <td style="padding: 24px 32px; color: #ffffff;">
-                  <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 24px;">🔷</span>
-                    <span style="font-size: 20px; font-weight: 700; letter-spacing: 0.5px;">TaskFlow Boards &bull; Azure DevOps</span>
-                  </div>
-                  <h1 style="margin: 12px 0 4px 0; font-size: 20px; font-weight: 700; color: #ffffff;">
-                    ⚠️ Cảnh báo: Bạn có ${tasks.length} nhiệm vụ sắp đến hạn (trong 2 ngày tới)
-                  </h1>
-                  <p style="margin: 0; font-size: 13px; color: #e0f2fe;">
-                    Hệ thống tự động nhắc nhở tiến độ theo chu kỳ Sprint
-                  </p>
-                </td>
-              </tr>
-
-              <!-- Greeting & Info -->
-              <tr>
-                <td style="padding: 24px 32px; color: #374151;">
-                  <p style="margin: 0 0 16px 0; font-size: 15px; line-height: 1.5;">
-                    Xin chào <strong>${userName || 'bạn'}</strong>,
-                  </p>
-                  <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.5; color: #4b5563;">
-                    Dưới đây là danh sách các công việc còn lại trong Sprint có thời hạn kết thúc trong vòng <strong>48 giờ tới</strong>. Hãy tập trung xử lý để giữ vững tiến độ (Burndown on-track):
-                  </p>
-
-                  <!-- Tasks Table -->
-                  <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 24px; font-size: 13px; border: 1px solid #e5e7eb; border-radius: 6px; overflow: hidden;">
-                    <thead>
-                      <tr style="background-color: #f9fafb; border-bottom: 2px solid #e5e7eb; text-align: left; color: #4b5563; font-weight: 600;">
-                        <th style="padding: 10px 12px; width: 60px;">ID</th>
-                        <th style="padding: 10px 12px;">Nhiệm vụ</th>
-                        <th style="padding: 10px 12px; width: 110px;">Độ ưu tiên</th>
-                        <th style="padding: 10px 12px; width: 120px;">Hạn chót</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${tasksHtml}
-                    </tbody>
-                  </table>
-
-                  <!-- Call to Action -->
-                  <div style="text-align: center; margin: 28px 0 12px 0;">
-                    <a href="${frontendUrl}/dashboard" style="display: inline-block; background-color: #0078d4; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-size: 14px; font-weight: 600; box-shadow: 0 2px 4px rgba(0, 120, 212, 0.3);">
-                      🚀 Mở Bảng Sprint &amp; Hoàn thành ngay
-                    </a>
-                  </div>
-                </td>
-              </tr>
-
-              <!-- Footer -->
-              <tr style="background-color: #f9fafb; border-top: 1px solid #e5e7eb;">
-                <td style="padding: 16px 32px; text-align: center; font-size: 12px; color: #9ca3af;">
-                  <p style="margin: 0 0 4px 0;">Đây là email tự động (No-Reply) từ hệ thống Quản trị công việc TaskFlow. Vui lòng không trả lời email này.</p>
-                  <p style="margin: 0;">Nếu đã hoàn thành nhiệm vụ, vui lòng tick chọn hoàn thành trên giao diện web để cập nhật Burndown Chart.</p>
-                </td>
-              </tr>
-
-            </table>
-          </td>
-        </tr>
-      </table>
-    </body>
-    </html>
-  `;
-
-  try {
-    const info = await transporter.sendMail(
-      buildAutoMailOptions({
-        to: toEmail,
-        subject: `[TaskFlow] ⚠️ Bạn có ${tasks.length} nhiệm vụ sắp hết hạn trong 2 ngày tới`,
-        html: htmlContent,
-      })
-    );
-    console.log(`✅ [EmailService] Đã gửi email nhắc nhở đến: ${toEmail} (MessageId: ${info.messageId})`);
-    return { success: true, messageId: info.messageId };
-  } catch (err) {
-    console.error(`❌ [EmailService] Lỗi khi gửi email đến ${toEmail}:`, err.message);
-    return { success: false, error: err.message };
-  }
-};
-
-const sendPasswordResetEmail = async (toEmail, userName, resetUrl) => {
-  const transporter = getTransporter();
-  if (!transporter) {
-    return {
-      success: false,
-      notConfigured: true,
-      message: 'Chưa cấu hình GMAIL_USER / GMAIL_APP_PASSWORD trên server',
-    };
-  }
-
-  const htmlContent = `
-    <div style="font-family:Segoe UI,sans-serif;max-width:520px;margin:0 auto;padding:24px;">
-      <h2 style="color:#4f46e5;">TaskFlow — Đặt lại mật khẩu</h2>
-      <p>Xin chào <strong>${userName || 'bạn'}</strong>,</p>
-      <p>Nhấn nút bên dưới để đặt mật khẩu mới (link có hiệu lực 1 giờ):</p>
-      <p style="text-align:center;margin:28px 0;">
-        <a href="${resetUrl}" style="background:#4f46e5;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;">
-          Đặt lại mật khẩu
-        </a>
-      </p>
-      <p style="font-size:12px;color:#6b7280;">Đây là email tự động (No-Reply), vui lòng không trả lời. Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;">
+      <div style="background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); padding: 22px 28px; color: #ffffff;">
+        <h2 style="margin: 0 0 6px 0; font-size: 19px;">⚠️ Nhắc nhở: Bạn có ${tasks.length} nhiệm vụ sắp hết hạn</h2>
+        <p style="margin: 0; font-size: 13px; color: #dbeafe;">Hệ thống thông báo tự động từ TaskFlow (hạn trong 2 ngày tới)</p>
+      </div>
+      <div style="padding: 24px 28px; color: #374151;">
+        <p style="margin-top: 0;">Xin chào <strong>${userName || 'bạn'}</strong>,</p>
+        <p>Hệ thống ghi nhận các nhiệm vụ dưới đây sắp đến hạn hoặc cần được xử lý sớm:</p>
+        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin: 18px 0; font-size: 13px; border: 1px solid #e5e7eb;">
+          <thead>
+            <tr style="background: #f9fafb; border-bottom: 2px solid #e5e7eb; text-align: left; color: #4b5563;">
+              <th style="padding: 10px 12px; width: 56px;">ID</th>
+              <th style="padding: 10px 12px;">Nhiệm vụ</th>
+              <th style="padding: 10px 12px; width: 105px;">Ưu tiên</th>
+              <th style="padding: 10px 12px; width: 115px;">Hạn chót</th>
+            </tr>
+          </thead>
+          <tbody>${tasksHtml}</tbody>
+        </table>
+        <div style="text-align: center; margin: 24px 0 8px 0;">
+          <a href="${frontendUrl}/dashboard" style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; padding: 11px 24px; border-radius: 8px; font-weight: 600;">
+            Mở TaskFlow &amp; Cập nhật tiến độ
+          </a>
+        </div>
+      </div>
+      <div style="background: #f9fafb; border-top: 1px solid #e5e7eb; padding: 14px 28px; text-align: center; font-size: 12px; color: #9ca3af;">
+        Đây là email tự động (No-Reply) từ hệ thống TaskFlow. Vui lòng không trả lời email này.
+      </div>
     </div>
   `;
 
-  try {
-    const info = await transporter.sendMail(
-      buildAutoMailOptions({
-        to: toEmail,
-        subject: '[TaskFlow] Đặt lại mật khẩu',
-        html: htmlContent,
-      })
-    );
-    return { success: true, messageId: info.messageId };
-  } catch (err) {
-    console.error('❌ [EmailService] reset password:', err.message);
-    return { success: false, error: err.message };
+  const result = await sendViaSendGrid({
+    to: toEmail,
+    fromName: process.env.MAIL_FROM_NAME || 'TaskFlow Nhắc Việc (No-Reply)',
+    subject: `[TaskFlow] ⚠️ Nhắc nhở: Bạn có ${tasks.length} nhiệm vụ sắp hết hạn`,
+    html,
+  });
+
+  if (result.success) {
+    console.log(`✅ [SendGrid] Đã gửi email nhắc việc đến: ${toEmail} (MessageId: ${result.messageId})`);
   }
+  return result;
 };
 
 /**
- * Gửi email mã xác thực OTP
- * @param {string} toEmail - Địa chỉ email người nhận
- * @param {string} otpCode - Mã OTP
+ * 3. Gửi email liên kết đặt lại mật khẩu (dùng làm fallback nếu cần)
  */
-const sendOtpEmail = async (toEmail, otpCode) => {
-  const transporter = getTransporter();
-  if (!transporter) {
-    console.warn('⚠️ [EmailService] Chưa cấu hình GMAIL_USER hoặc GMAIL_APP_PASSWORD trong .env.');
-    return {
-      success: false,
-      notConfigured: true,
-      message: 'Chưa cấu hình GMAIL_USER / GMAIL_APP_PASSWORD trên server',
-    };
-  }
+const sendPasswordResetEmail = async (toEmail, userName, resetUrl) => {
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 10px;">
+      <h2 style="color: #2563eb; margin-top: 0;">TaskFlow — Đặt lại mật khẩu</h2>
+      <p>Xin chào <strong>${userName || 'bạn'}</strong>,</p>
+      <p>Nhấn nút bên dưới để đặt mật khẩu mới (liên kết có hiệu lực 1 giờ):</p>
+      <p style="text-align: center; margin: 26px 0;">
+        <a href="${resetUrl}" style="background: #2563eb; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600;">
+          Đặt lại mật khẩu
+        </a>
+      </p>
+      <p style="font-size: 12px; color: #6b7280;">Đây là email tự động (No-Reply), vui lòng không trả lời. Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>
+    </div>
+  `;
 
-  try {
-    const info = await transporter.sendMail(
-      buildAutoMailOptions({
-        to: toEmail,
-        subject: '[TaskFlow] Mã xác thực OTP của bạn',
-        html: `
-          <div style="font-family:Segoe UI,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:10px;">
-            <h2 style="color:#4f46e5;margin-top:0;">Mã xác thực OTP — TaskFlow</h2>
-            <p>Mã OTP của bạn là:</p>
-            <div style="font-size:28px;font-weight:700;letter-spacing:6px;color:#111827;background:#f3f4f6;padding:14px 20px;border-radius:8px;text-align:center;margin:16px 0;">
-              ${otpCode}
-            </div>
-            <p>Mã có hiệu lực trong <strong>5 phút</strong>. Vui lòng không chia sẻ mã này cho bất kỳ ai.</p>
-            <hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0;" />
-            <p style="font-size:12px;color:#6b7280;margin-bottom:0;">Đây là email tự động (No-Reply) từ hệ thống TaskFlow. Vui lòng không trả lời email này.</p>
-          </div>
-        `,
-      })
-    );
-    return { success: true, messageId: info.messageId };
-  } catch (err) {
-    console.error('❌ [EmailService] sendOtpEmail:', err.message);
-    return { success: false, error: err.message };
-  }
+  return sendViaSendGrid({
+    to: toEmail,
+    subject: '[TaskFlow] Đặt lại mật khẩu',
+    html,
+  });
+};
+
+/**
+ * 4. Gửi email kiểm tra kết nối SendGrid (dùng cho Admin System & script test)
+ */
+const sendTestEmail = async (toEmail) => {
+  const cfg = getSendGridConfig();
+  const fromEmail = cfg?.fromEmail || '';
+  const html = `
+    <div style="font-family: Arial, sans-serif; padding: 24px; color: #333; max-width: 560px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px;">
+      <h2 style="color: #2563eb; margin-top: 0;">🎉 Kết nối SendGrid TaskFlow thành công!</h2>
+      <p>Email này xác nhận hệ thống gửi thư qua <strong>SendGrid HTTPS API (cổng 443)</strong> đã hoạt động ổn định.</p>
+      <div style="background: #f8fafc; border-left: 4px solid #2563eb; padding: 12px 16px; margin: 16px 0;">
+        <p style="margin: 4px 0;"><strong>Thời gian gửi:</strong> ${new Date().toLocaleString('vi-VN')}</p>
+        <p style="margin: 4px 0;"><strong>Người gửi:</strong> ${fromEmail}</p>
+        <p style="margin: 4px 0;"><strong>Người nhận:</strong> ${toEmail}</p>
+      </div>
+      <p>Các tính năng <strong>gửi mã OTP</strong> và <strong>nhắc nhở nhiệm vụ sắp hết hạn</strong> đã sẵn sàng hoạt động trên cả Local và Cloud (Render).</p>
+      <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
+      <p style="font-size: 12px; color: #94a3b8; margin-bottom: 0;">Đây là email tự động (No-Reply) từ TaskFlow. Vui lòng không trả lời email này.</p>
+    </div>
+  `;
+
+  return sendViaSendGrid({
+    to: toEmail,
+    subject: '[TaskFlow] Kiểm tra cấu hình SendGrid Email thành công ✅',
+    html,
+  });
 };
 
 module.exports = {
-  getMailCredentials,
-  getTransporter,
-  buildAutoMailOptions,
-  sendDueTasksReminder,
-  sendPasswordResetEmail,
+  getSendGridConfig,
+  isEmailConfigured,
+  getFromEmail,
+  sendEmail: sendViaSendGrid,
   sendOtpEmail,
+  sendTaskReminderEmail,
+  sendDueTasksReminder: sendTaskReminderEmail,
+  sendPasswordResetEmail,
+  sendTestEmail,
 };

@@ -8,7 +8,7 @@ const { Op } = require('sequelize');
 const jwt = require('jsonwebtoken');
 const { User, Task, Project, ProjectMember } = require('../models');
 const { setCachedUser, invalidateAuthUser } = require('../config/authUserCache');
-const { sendPasswordResetEmail, sendOtpEmail } = require('../services/emailService');
+const { sendOtpEmail } = require('../services/emailService');
 
 const OTP_EXPIRES_MS = 5 * 60 * 1000; // 5 phút
 const generateOtpCode = () => String(crypto.randomInt(100000, 1000000));
@@ -21,6 +21,17 @@ const verifyUserOtp = (user, otp) => {
   if (!user.password_reset_token || !user.password_reset_expires) return false;
   if (new Date(user.password_reset_expires) <= new Date()) return false;
   return user.password_reset_token === hashOtp(user.email, cleanOtp);
+};
+
+/**
+ * Tạo, lưu hash OTP (5 phút) vào bảng users và gửi qua SendGrid API
+ */
+const issueOtpForUser = async (user) => {
+  const otpCode = generateOtpCode();
+  const otpHash = hashOtp(user.email, otpCode);
+  const expires = new Date(Date.now() + OTP_EXPIRES_MS);
+  await user.update({ password_reset_token: otpHash, password_reset_expires: expires });
+  return sendOtpEmail(user.email, otpCode);
 };
 
 const getClientBaseUrl = () =>
@@ -458,14 +469,9 @@ exports.forgotPassword = async (req, res) => {
       });
     }
 
-    const otpCode = generateOtpCode();
-    const otpHash = hashOtp(user.email, otpCode);
-    const expires = new Date(Date.now() + OTP_EXPIRES_MS);
-    await user.update({ password_reset_token: otpHash, password_reset_expires: expires });
+    const mailResult = await issueOtpForUser(user);
 
-    const mailResult = await sendOtpEmail(user.email, otpCode);
-
-    // Nếu gửi email thất bại hoặc chưa cấu hình SMTP, fallback sang link reset trực tiếp để không tắc nghẽn
+    // Nếu gửi email thất bại hoặc chưa cấu hình SendGrid, fallback sang link reset trực tiếp để không tắc nghẽn
     if (mailResult.notConfigured || !mailResult.success) {
       const token = crypto.randomBytes(32).toString('hex');
       await user.update({
@@ -473,7 +479,7 @@ exports.forgotPassword = async (req, res) => {
         password_reset_expires: new Date(Date.now() + 60 * 60 * 1000),
       });
       const resetUrl = `${getClientBaseUrl()}/reset-password?token=${token}`;
-      console.warn('⚠️ Gửi OTP qua Gmail chưa thành công. Cung cấp link reset trực tiếp.');
+      console.warn('⚠️ Gửi OTP qua SendGrid chưa thành công. Cung cấp link reset trực tiếp.');
       return res.json({
         success: true,
         message: 'Đã tạo liên kết đặt lại mật khẩu thành công.',
@@ -481,7 +487,7 @@ exports.forgotPassword = async (req, res) => {
           devResetUrl: resetUrl,
           emailSent: false,
           otpSent: false,
-          note: mailResult.error || mailResult.message || 'Gmail chưa gửi được thư.',
+          note: mailResult.error || mailResult.message || 'SendGrid chưa gửi được thư.',
         },
       });
     }
@@ -556,6 +562,43 @@ exports.resetPassword = async (req, res) => {
   }
 };
 
+// POST /api/auth/send-otp (Gửi OTP 6 chữ số tới email)
+exports.sendOtp = async (req, res) => {
+  try {
+    const email = String(req.body.email || '')
+      .trim()
+      .toLowerCase();
+    if (!email) {
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập email' });
+    }
+
+    const user = await User.findOne({ where: { email } });
+    if (user) {
+      const mailResult = await issueOtpForUser(user);
+      if (mailResult.notConfigured || !mailResult.success) {
+        return res.status(500).json({
+          success: false,
+          message: mailResult.error || mailResult.message || 'Không thể gửi mã OTP lúc này',
+        });
+      }
+    } else {
+      const otpCode = generateOtpCode();
+      const mailResult = await sendOtpEmail(email, otpCode);
+      if (mailResult.notConfigured || !mailResult.success) {
+        return res.status(500).json({
+          success: false,
+          message: mailResult.error || mailResult.message || 'Không thể gửi mã OTP lúc này',
+        });
+      }
+    }
+
+    return res.json({ success: true, message: 'Đã gửi mã OTP qua email!' });
+  } catch (err) {
+    console.error('❌ sendOtp:', err.message);
+    return res.status(500).json({ success: false, message: 'Không thể gửi mã OTP' });
+  }
+};
+
 // POST /api/auth/send-change-password-otp
 exports.sendChangePasswordOtp = async (req, res) => {
   try {
@@ -570,12 +613,7 @@ exports.sendChangePasswordOtp = async (req, res) => {
       }
     }
 
-    const otpCode = generateOtpCode();
-    const otpHash = hashOtp(user.email, otpCode);
-    const expires = new Date(Date.now() + OTP_EXPIRES_MS);
-    await user.update({ password_reset_token: otpHash, password_reset_expires: expires });
-
-    const mailResult = await sendOtpEmail(user.email, otpCode);
+    const mailResult = await issueOtpForUser(user);
     if (mailResult.notConfigured || !mailResult.success) {
       return res.status(500).json({
         success: false,

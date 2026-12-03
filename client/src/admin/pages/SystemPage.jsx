@@ -36,7 +36,7 @@ export default function SystemPage() {
         toast('Không có nhiệm vụ nào sắp hết hạn trong 2 ngày tới.', { icon: 'ℹ️' });
       } else {
         const errMsg = data.errors?.[0]?.error || 'Chưa gửi được email';
-        toast.error(`Chưa gửi được email: ${errMsg}\nHãy cấu hình EMAIL_USER và EMAIL_PASS trong file .env trên server.`, { duration: 7000 });
+        toast.error(`Chưa gửi được email: ${errMsg}\nHãy kiểm tra SENDGRID_API_KEY và SENDGRID_FROM_EMAIL trên server.`, { duration: 7000 });
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Lỗi khi kích hoạt tiến trình gửi email');
@@ -267,7 +267,7 @@ export default function SystemPage() {
                     className="btn btn-secondary btn-sm"
                     onClick={handleTestEmail}
                     disabled={testingEmail}
-                    title="Gửi 1 email kiểm tra kết nối Gmail SMTP"
+                    title="Gửi 1 email kiểm tra kết nối SendGrid API"
                   >
                     {testingEmail ? 'Đang gửi...' : '✉️ Gửi email thử nghiệm'}
                   </button>

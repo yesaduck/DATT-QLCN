@@ -132,10 +132,15 @@ if (!isProd) {
 }
 
 // Routes
+const adminCtrl = require('./controllers/adminController');
 app.use('/api/auth', authRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/projects', projectRoutes);
+
+// External Cron Job endpoint (cron-job.org gọi định kỳ để đánh thức Render và gửi nhắc việc)
+app.all('/api/cron/scan-reminders', adminCtrl.cronScanReminders);
+app.all('/api/cron/reminders', adminCtrl.cronScanReminders);
 
 // Robots.txt
 app.get('/robots.txt', (req, res) => {

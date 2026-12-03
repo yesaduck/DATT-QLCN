@@ -420,31 +420,63 @@ exports.cleanupTasks = async (req, res) => {
   }
 };
 
-// POST /api/admin/trigger-reminders (Chạy thủ công quét & gửi email nhắc việc)
+// POST /api/admin/trigger-reminders & /api/admin/scan-reminders
 exports.triggerDueReminders = async (req, res) => {
   try {
     const { runDueTaskNotificationJob } = require('../services/scheduler');
     const result = await runDueTaskNotificationJob();
-    return res.json({ success: true, ...result });
+    return res.json({
+      success: true,
+      message: `Đã gửi email nhắc việc cho ${result.usersNotified || 0} người dùng.`,
+      ...result,
+    });
   } catch (err) {
     console.error('❌ Lỗi khi trigger reminders:', err.message);
     return res.status(500).json({ success: false, message: err.message });
   }
 };
 
-// POST /api/admin/test-email (Kiểm tra kết nối và gửi thử 1 email qua Gmail SMTP)
+// GET/POST /api/cron/scan-reminders (Dành cho console.cron-job.org gọi tự động)
+exports.cronScanReminders = async (req, res) => {
+  try {
+    const expectedSecret = String(process.env.CRON_SECRET || '').trim();
+    if (expectedSecret) {
+      const providedSecret = String(
+        req.query.secret ||
+          req.query.key ||
+          req.headers['x-cron-secret'] ||
+          (req.headers.authorization || '').replace(/^Bearer\s+/i, '')
+      ).trim();
+
+      if (providedSecret !== expectedSecret) {
+        return res.status(401).json({ success: false, message: 'Cron secret không hợp lệ' });
+      }
+    }
+
+    const { runDueTaskNotificationJob } = require('../services/scheduler');
+    const result = await runDueTaskNotificationJob();
+    return res.json({
+      success: true,
+      message: `Đã quét và gửi email nhắc việc cho ${result.usersNotified || 0} người dùng.`,
+      ...result,
+    });
+  } catch (err) {
+    console.error('❌ Lỗi cronScanReminders:', err.message);
+    return res.status(500).json({ success: false, message: 'Lỗi khi quét và gửi nhắc việc' });
+  }
+};
+
+// POST /api/admin/test-email (Kiểm tra kết nối và gửi thử 1 email qua SendGrid API)
 exports.testEmail = async (req, res) => {
   try {
-    const { getTransporter, getMailCredentials, buildAutoMailOptions } = require('../services/emailService');
+    const { isEmailConfigured, sendTestEmail } = require('../services/emailService');
     const targetEmail = req.body?.email || req.admin?.email;
-    const transporter = getTransporter();
-    const senderEmail = getMailCredentials()?.user;
 
-    if (!transporter || !senderEmail) {
+    if (!isEmailConfigured()) {
       return res.status(400).json({
         success: false,
-        message: 'Chưa cấu hình GMAIL_USER hoặc GMAIL_APP_PASSWORD trong file .env trên server.',
-        help: 'Vào Google Account > Security > 2-Step Verification > App Passwords để tạo mật khẩu ứng dụng 16 ký tự và điền vào GMAIL_APP_PASSWORD.',
+        message: 'Chưa cấu hình SENDGRID_API_KEY hoặc SENDGRID_FROM_EMAIL trong file .env trên server.',
+        help: 'Đăng nhập SendGrid > Settings > API Keys để lấy key và xác thực Single Sender Email.',
       });
     }
 
@@ -455,46 +487,26 @@ exports.testEmail = async (req, res) => {
       });
     }
 
-    // Verify transporter connection
-    await transporter.verify();
-
-    // Send a test mail
-    const info = await transporter.sendMail(
-      buildAutoMailOptions({
-        to: targetEmail,
-        subject: '[TaskFlow] Kiểm tra cấu hình Email thành công ✅',
-        html: `
-        <div style="font-family: Arial, sans-serif; padding: 24px; color: #333; max-width: 560px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px;">
-          <h2 style="color: #4f46e5; margin-top: 0;">🎉 Kết nối Email TaskFlow thành công!</h2>
-          <p>Xin chào, email này xác nhận rằng hệ thống gửi mail SMTP của TaskFlow đã được cấu hình chính xác.</p>
-          <div style="background: #f8fafc; border-left: 4px solid #4f46e5; padding: 12px 16px; margin: 16px 0;">
-            <p style="margin: 4px 0;"><strong>Thời gian gửi:</strong> ${new Date().toLocaleString('vi-VN')}</p>
-            <p style="margin: 4px 0;"><strong>Tài khoản gửi:</strong> ${senderEmail}</p>
-            <p style="margin: 4px 0;"><strong>Tài khoản nhận:</strong> ${targetEmail}</p>
-          </div>
-          <p>Từ giờ, tính năng <strong>nhắc nhở nhiệm vụ sắp hết hạn (trước 2 ngày lúc 08:00 hàng ngày)</strong> và <strong>mã OTP đổi/quên mật khẩu</strong> sẽ hoạt động ổn định và tự động gửi thư cho bạn.</p>
-          <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
-          <p style="font-size: 12px; color: #94a3b8; margin-bottom: 0;">Đây là email tự động (No-Reply) từ TaskFlow. Vui lòng không trả lời email này.</p>
-        </div>
-      `,
-      })
-    );
+    const result = await sendTestEmail(targetEmail);
+    if (!result.success) {
+      return res.status(500).json({
+        success: false,
+        message: `Lỗi SendGrid API: ${result.error || result.message}`,
+        advice: 'Kiểm tra lại SENDGRID_API_KEY và đảm bảo SENDGRID_FROM_EMAIL đã được Verify Single Sender trên SendGrid.',
+      });
+    }
 
     return res.json({
       success: true,
-      message: `Đã gửi email thử nghiệm thành công tới ${targetEmail}`,
-      messageId: info.messageId,
+      message: `Đã gửi email thử nghiệm qua SendGrid thành công tới ${targetEmail}`,
+      messageId: result.messageId,
     });
   } catch (err) {
     console.error('❌ Lỗi khi gửi email test:', err.message);
-    let advice = 'Kiểm tra lại EMAIL_USER và EMAIL_PASS.';
-    if (err.message.includes('Invalid login') || err.message.includes('Username and Password not accepted')) {
-      advice = 'Google từ chối đăng nhập. Bạn cần bật xác thực 2 bước (2FA) trên tài khoản Google và tạo Mật khẩu ứng dụng (App Password 16 ký tự) tại myaccount.google.com/apppasswords.';
-    }
     return res.status(500).json({
       success: false,
-      message: `Lỗi kết nối Gmail SMTP: ${err.message}`,
-      advice,
+      message: `Lỗi kết nối SendGrid: ${err.message}`,
+      advice: 'Kiểm tra lại SENDGRID_API_KEY và SENDGRID_FROM_EMAIL.',
     });
   }
 };
