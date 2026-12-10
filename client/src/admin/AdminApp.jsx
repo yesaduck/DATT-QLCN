@@ -31,10 +31,10 @@ export default function AdminApp() {
     <AdminAuthProvider>
       <AdminRoutes />
       <Toaster
-        position="bottom-right"
+        position="top-center"
         gutter={8}
         toastOptions={toastOptions}
-        containerStyle={{ zIndex: 20000, bottom: 16, right: 16 }}
+        containerStyle={{ zIndex: 20000, top: 16 }}
       />
     </AdminAuthProvider>
   );

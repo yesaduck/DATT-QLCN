@@ -77,7 +77,19 @@ function formatDueDate(dueDate, status) {
   return { cls, label };
 }
 
-function TaskCard({ task, onEdit, onDelete, onStatusChange, onViewHistory, isDragging, onDragStart, onDragEnd }) {
+function TaskCard({
+  task,
+  onEdit,
+  onDelete,
+  onStatusChange,
+  onViewHistory,
+  isDragging,
+  dropPlacement,
+  onDragStart,
+  onDragEnd,
+  onCardDragOver,
+  onCardDrop,
+}) {
   const dueInfo = formatDueDate(task.due_date, task.status);
   const isDone = task.status === 'done';
 
@@ -99,13 +111,17 @@ function TaskCard({ task, onEdit, onDelete, onStatusChange, onViewHistory, isDra
     ? `${task.start_time.slice(0, 5)}${task.end_time ? ` – ${task.end_time.slice(0, 5)}` : ''}`
     : null;
 
+  const dropClass = dropPlacement === 'before' ? 'drop-before' : dropPlacement === 'after' ? 'drop-after' : '';
+
   return (
     <div
-      className={`task-card ${isDragging ? 'dragging' : ''} ${isDone ? 'completed-card' : ''}`}
+      className={`task-card ${isDragging ? 'dragging' : ''} ${dropClass} ${isDone ? 'completed-card' : ''}`}
       onClick={() => onEdit(task)}
       draggable
       onDragStart={(e) => onDragStart(e, task.id)}
       onDragEnd={onDragEnd}
+      onDragOver={(e) => onCardDragOver && onCardDragOver(e, task)}
+      onDrop={(e) => onCardDrop && onCardDrop(e, task)}
     >
       <div className="task-card-actions" onClick={e => e.stopPropagation()}>
         {task.is_edited && (
@@ -296,12 +312,13 @@ export default function Dashboard() {
   const [filterDate, setFilterDate] = useState('');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [sortBy, setSortBy] = useState('newest'); // 'newest' | 'due_date' | 'priority' | 'alphabet'
+  const [sortBy, setSortBy] = useState('custom'); // 'custom' | 'newest' | 'due_date' | 'priority' | 'alphabet'
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Drag and Drop state
   const [draggingTaskId, setDraggingTaskId] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
+  const [dragOverTarget, setDragOverTarget] = useState(null); // { taskId, placement: 'before' | 'after' }
 
   // Quick Inline Add state
   const [quickAddCol, setQuickAddCol] = useState(null);
@@ -432,6 +449,7 @@ export default function Dashboard() {
     const clearDragState = () => {
       setDraggingTaskId(null);
       setDragOverCol(null);
+      setDragOverTarget(null);
     };
     window.addEventListener('dragend', clearDragState);
     window.addEventListener('drop', clearDragState);
@@ -443,8 +461,9 @@ export default function Dashboard() {
     };
   }, []);
 
-  // Drag and drop handlers
+  // Drag and drop handlers (kéo thả lên/xuống trong cùng cột hoặc sang cột khác)
   const handleDragStart = (e, taskId) => {
+    e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', String(taskId));
     setDraggingTaskId(taskId);
   };
@@ -452,6 +471,7 @@ export default function Dashboard() {
   const handleDragEnd = () => {
     setDraggingTaskId(null);
     setDragOverCol(null);
+    setDragOverTarget(null);
   };
 
   const handleDragOver = (e, colKey) => {
@@ -462,21 +482,108 @@ export default function Dashboard() {
     }
   };
 
+  const reorderAndPersist = async (draggedId, targetStatus, targetTaskId = null, placement = 'before') => {
+    const draggedTask = tasks.find((t) => t.id === draggedId);
+    if (!draggedTask) return;
+
+    const colTasks = sortedTasks.filter((t) => t.status === targetStatus && t.id !== draggedId);
+    let insertIdx = colTasks.length;
+
+    if (targetTaskId != null) {
+      const targetIdx = colTasks.findIndex((t) => t.id === targetTaskId);
+      if (targetIdx !== -1) {
+        insertIdx = placement === 'after' ? targetIdx + 1 : targetIdx;
+      }
+    }
+
+    const updatedDragged = { ...draggedTask, status: targetStatus };
+    const reorderedCol = [...colTasks];
+    reorderedCol.splice(insertIdx, 0, updatedDragged);
+
+    const posMap = new Map(reorderedCol.map((t, idx) => [t.id, idx]));
+    const orderedIds = reorderedCol.map((t) => t.id);
+    const statusChanged = draggedTask.status !== targetStatus;
+    const prevOrderedIds = sortedTasks.filter((t) => t.status === targetStatus).map((t) => t.id);
+
+    if (!statusChanged && prevOrderedIds.length === orderedIds.length && prevOrderedIds.every((id, i) => id === orderedIds[i])) {
+      return;
+    }
+
+    // Optimistic UI update
+    setSortBy('custom');
+    setTasks((prev) =>
+      prev.map((t) =>
+        posMap.has(t.id) ? { ...t, status: targetStatus, position: posMap.get(t.id) } : t
+      )
+    );
+    try {
+      if (statusChanged) {
+        await api.patch(`/tasks/${draggedId}/status`, { status: targetStatus });
+        if (targetStatus === 'done') {
+          triggerCelebration();
+          toast.success('Xuất sắc! Đã hoàn thành nhiệm vụ 🎉');
+        } else {
+          toast.success('Đã cập nhật trạng thái');
+        }
+      }
+      await api.patch('/tasks/reorder', { orderedIds });
+      if (statusChanged) fetchAll();
+    } catch {
+      toast.error('Không thể lưu vị trí nhiệm vụ');
+      fetchAll();
+    }
+  };
+
+  const handleCardDragOver = (e, targetTask) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+
+    const draggedId = draggingTaskId;
+    if (draggedId === targetTask.id) {
+      if (dragOverTarget) setDragOverTarget(null);
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const placement = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+
+    if (dragOverCol !== targetTask.status) {
+      setDragOverCol(targetTask.status);
+    }
+    if (dragOverTarget?.taskId !== targetTask.id || dragOverTarget?.placement !== placement) {
+      setDragOverTarget({ taskId: targetTask.id, placement });
+    }
+  };
+
+  const handleCardDrop = async (e, targetTask) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const placement = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+
+    setDragOverCol(null);
+    setDragOverTarget(null);
+    setDraggingTaskId(null);
+
+    const taskId = parseInt(e.dataTransfer.getData('text/plain'), 10);
+    if (!taskId || taskId === targetTask.id) return;
+
+    await reorderAndPersist(taskId, targetTask.status, targetTask.id, placement);
+  };
+
   const handleDrop = async (e, targetStatus) => {
     e.preventDefault();
     setDragOverCol(null);
+    setDragOverTarget(null);
     setDraggingTaskId(null); // Always clean up dragging state immediately
 
     const taskIdStr = e.dataTransfer.getData('text/plain');
     const taskId = parseInt(taskIdStr, 10);
     if (!taskId) return;
 
-    const task = tasks.find(t => t.id === taskId);
-    if (!task || task.status === targetStatus) return;
-
-    // Optimistic UI update
-    setTasks(prev => prev.map(t => (t.id === taskId ? { ...t, status: targetStatus } : t)));
-    await handleStatusChange(taskId, targetStatus);
+    await reorderAndPersist(taskId, targetStatus, null, 'after');
   };
 
   // Quick inline add
@@ -543,8 +650,15 @@ export default function Dashboard() {
     if (sortBy === 'alphabet') {
       return list.sort((a, b) => a.title.localeCompare(b.title));
     }
-    // newest default
-    return list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    if (sortBy === 'newest') {
+      return list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }
+    // custom drag-and-drop order (tie-break newest first)
+    return list.sort((a, b) => {
+      const posDiff = (a.position ?? 0) - (b.position ?? 0);
+      if (posDiff !== 0) return posDiff;
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
   }, [tasks, sortBy]);
 
   const activeCategoryObj = categories.find(c => c.id === filterCategory);
@@ -580,7 +694,7 @@ export default function Dashboard() {
     setFilterDate('');
     setSearch('');
     setDebouncedSearch('');
-    setSortBy('newest');
+    setSortBy('custom');
   };
 
   return (
@@ -744,122 +858,148 @@ export default function Dashboard() {
           )}
 
           {/* Filters, Search & Sort */}
-          <div className="filter-bar">
-            <div className="search-input-wrapper">
-              <span className="search-icon"><SearchIcon size={16} /></span>
-              <input
-                id="search-tasks"
-                type="text"
-                className="form-input"
-                placeholder="Tìm kiếm nhiệm vụ..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-              />
-            </div>
+          {(() => {
+            const hasActiveFilters = Boolean(
+              filterStatus ||
+              filterPriority ||
+              filterCategory ||
+              search ||
+              filterEditStatus ||
+              filterStoryPoints ||
+              filterDate
+            );
+            const resetAllFilters = () => {
+              setFilterStatus('');
+              setFilterPriority('');
+              setFilterCategory('');
+              setSearch('');
+              setFilterEditStatus('');
+              setFilterStoryPoints('');
+              setFilterDate('');
+            };
 
-            {/* Edit History Filter */}
-            <select
-              id="filter-edit-status"
-              className="form-select"
-              style={{ width: 'auto' }}
-              value={filterEditStatus}
-              onChange={e => setFilterEditStatus(e.target.value)}
-              title="Lọc theo lịch sử chỉnh sửa"
-            >
-              <option value="">Tất cả Task</option>
-              <option value="edited">✏️ Đã chỉnh sửa</option>
-              <option value="unedited">📄 Chưa chỉnh sửa</option>
-            </select>
+            return (
+              <>
+                <div className="filter-bar">
+                  <div className="search-input-wrapper">
+                    <span className="search-icon"><SearchIcon size={16} /></span>
+                    <input
+                      id="search-tasks"
+                      type="text"
+                      className="form-input"
+                      placeholder="Tìm kiếm nhiệm vụ..."
+                      value={search}
+                      onChange={e => setSearch(e.target.value)}
+                    />
+                  </div>
 
-            <select
-              id="filter-priority"
-              className="form-select"
-              style={{ width: 'auto' }}
-              value={filterPriority}
-              onChange={e => setFilterPriority(e.target.value)}
-            >
-              <option value="">Tất cả mức ưu tiên</option>
-              <option value="low">Thấp</option>
-              <option value="medium">Trung bình</option>
-              <option value="high">Cao</option>
-              <option value="urgent">Khẩn cấp</option>
-            </select>
+                  {/* Edit History Filter */}
+                  <select
+                    id="filter-edit-status"
+                    className="form-select"
+                    style={{ width: 'auto' }}
+                    value={filterEditStatus}
+                    onChange={e => setFilterEditStatus(e.target.value)}
+                    title="Lọc theo lịch sử chỉnh sửa"
+                  >
+                    <option value="">Tất cả Task</option>
+                    <option value="edited">✏️ Đã chỉnh sửa</option>
+                    <option value="unedited">📄 Chưa chỉnh sửa</option>
+                  </select>
 
-            {/* Story Points Filter */}
-            <select
-              id="filter-story-points"
-              className="form-select"
-              style={{ width: 'auto' }}
-              value={filterStoryPoints}
-              onChange={e => setFilterStoryPoints(e.target.value)}
-              title="Lọc theo Story Points"
-            >
-              <option value="">Tất cả Story Points</option>
-              {[1, 2, 3, 5, 8, 13].map(sp => (
-                <option key={sp} value={sp}>🎯 {sp} SP</option>
-              ))}
-            </select>
+                  <select
+                    id="filter-priority"
+                    className="form-select"
+                    style={{ width: 'auto' }}
+                    value={filterPriority}
+                    onChange={e => setFilterPriority(e.target.value)}
+                  >
+                    <option value="">Tất cả mức ưu tiên</option>
+                    <option value="low">Thấp</option>
+                    <option value="medium">Trung bình</option>
+                    <option value="high">Cao</option>
+                    <option value="urgent">Khẩn cấp</option>
+                  </select>
 
-            {/* Date Filter */}
-            <input
-              id="filter-date"
-              type="date"
-              className="form-input"
-              style={{ width: 'auto', padding: '0.4rem 0.65rem' }}
-              value={filterDate}
-              onChange={e => setFilterDate(e.target.value)}
-              title="Lọc theo ngày tạo hoặc ngày thực hiện"
-            />
+                  {/* Story Points Filter */}
+                  <select
+                    id="filter-story-points"
+                    className="form-select"
+                    style={{ width: 'auto' }}
+                    value={filterStoryPoints}
+                    onChange={e => setFilterStoryPoints(e.target.value)}
+                    title="Lọc theo Story Points"
+                  >
+                    <option value="">Tất cả Story Points</option>
+                    {[1, 2, 3, 5, 8, 13].map(sp => (
+                      <option key={sp} value={sp}>🎯 {sp} SP</option>
+                    ))}
+                  </select>
 
-            <select
-              className="form-select"
-              style={{ width: 'auto' }}
-              value={sortBy}
-              onChange={e => setSortBy(e.target.value)}
-            >
-              <option value="newest">🕒 Mới nhất</option>
-              <option value="due_date">📅 Hạn chót gần nhất</option>
-              <option value="priority">🔥 Ưu tiên cao nhất</option>
-              <option value="alphabet">🔤 Tên (A-Z)</option>
-            </select>
+                  {/* Date Filter */}
+                  <input
+                    id="filter-date"
+                    type="date"
+                    className="form-input"
+                    style={{ width: 'auto', padding: '0.4rem 0.65rem' }}
+                    value={filterDate}
+                    onChange={e => setFilterDate(e.target.value)}
+                    title="Lọc theo ngày tạo hoặc ngày thực hiện"
+                  />
 
-            {activeCategoryObj && (
-              <span
-                className="badge"
-                style={{
-                  background: 'var(--primary-light)',
-                  color: 'var(--primary-text)',
-                  fontSize: '0.78rem',
-                  padding: '0.35rem 0.65rem',
-                }}
-              >
-                {activeCategoryObj.icon} Danh mục: {activeCategoryObj.name}
-                <button
-                  onClick={() => setFilterCategory('')}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', marginLeft: 4, fontWeight: 'bold' }}
-                >
-                  ✕
-                </button>
-              </span>
-            )}
+                  <select
+                    className="form-select"
+                    style={{ width: 'auto' }}
+                    value={sortBy}
+                    onChange={e => setSortBy(e.target.value)}
+                  >
+                    <option value="custom">↕️ Thứ tự kéo thả</option>
+                    <option value="newest">🕒 Mới nhất</option>
+                    <option value="due_date">📅 Hạn chót gần nhất</option>
+                    <option value="priority">🔥 Ưu tiên cao nhất</option>
+                    <option value="alphabet">🔤 Tên (A-Z)</option>
+                  </select>
 
-            {(filterStatus || filterPriority || filterCategory || search || filterEditStatus || filterStoryPoints || filterDate) && (
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setFilterStatus('');
-                  setFilterPriority('');
-                  setFilterCategory('');
-                  setSearch('');
-                  setFilterEditStatus('');
-                  setFilterStoryPoints('');
-                  setFilterDate('');
-                }}
-              >
-                ✕ Xóa bộ lọc
-              </button>
-            )}
-          </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={!hasActiveFilters}
+                    onClick={resetAllFilters}
+                    style={{
+                      opacity: hasActiveFilters ? 1 : 0.55,
+                      cursor: hasActiveFilters ? 'pointer' : 'default',
+                    }}
+                    title={hasActiveFilters ? 'Xóa toàn bộ bộ lọc đang chọn' : 'Chưa có bộ lọc nào được áp dụng'}
+                  >
+                    ✕ Xóa bộ lọc
+                  </button>
+                </div>
+
+                {activeCategoryObj && (
+                  <div style={{ marginTop: '-0.75rem', marginBottom: '1rem' }}>
+                    <span
+                      className="badge"
+                      style={{
+                        background: 'var(--primary-light)',
+                        color: 'var(--primary-text)',
+                        fontSize: '0.78rem',
+                        padding: '0.35rem 0.65rem',
+                      }}
+                    >
+                      {activeCategoryObj.icon} Danh mục: {activeCategoryObj.name}
+                      <button
+                        type="button"
+                        onClick={() => setFilterCategory('')}
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', marginLeft: 4, fontWeight: 'bold' }}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {/* Kanban Board with Drag and Drop */}
           {filterStatus ? (
@@ -886,8 +1026,11 @@ export default function Dashboard() {
                     onStatusChange={handleStatusChange}
                     onViewHistory={id => setHistoryTaskId(id)}
                     isDragging={draggingTaskId === task.id}
+                    dropPlacement={dragOverTarget?.taskId === task.id ? dragOverTarget.placement : null}
                     onDragStart={handleDragStart}
                     onDragEnd={handleDragEnd}
+                    onCardDragOver={handleCardDragOver}
+                    onCardDrop={handleCardDrop}
                   />
                 ))
               )}
@@ -943,8 +1086,11 @@ export default function Dashboard() {
                             onStatusChange={handleStatusChange}
                             onViewHistory={id => setHistoryTaskId(id)}
                             isDragging={draggingTaskId === task.id}
+                            dropPlacement={dragOverTarget?.taskId === task.id ? dragOverTarget.placement : null}
                             onDragStart={handleDragStart}
                             onDragEnd={handleDragEnd}
+                            onCardDragOver={handleCardDragOver}
+                            onCardDrop={handleCardDrop}
                           />
                         ))
                       )}

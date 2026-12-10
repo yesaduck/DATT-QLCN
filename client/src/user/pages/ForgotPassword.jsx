@@ -9,8 +9,10 @@ import {
   EyeIcon,
   EyeOffIcon,
   ShieldCheckIcon,
+  AlertCircleIcon,
 } from '../../components/Icons';
 import AuthBackground from '../components/AuthBackground';
+import OtpInput from '../../components/OtpInput';
 
 export default function ForgotPassword() {
   const navigate = useNavigate();
@@ -18,6 +20,7 @@ export default function ForgotPassword() {
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
+  const [googleNotice, setGoogleNotice] = useState('');
   const [devResetUrl, setDevResetUrl] = useState('');
   const [emailSent, setEmailSent] = useState(true);
 
@@ -42,19 +45,29 @@ export default function ForgotPassword() {
     }
 
     setLoading(true);
+    setGoogleNotice('');
     try {
       const { data } = await api.post('/auth/forgot-password', { email: trimmed });
+      if (data.data?.isGoogleAccount || (data.data && data.data.otpSent === false && !data.data.devResetUrl)) {
+        setSent(false);
+        setOtpSent(false);
+        setGoogleNotice(data.message);
+        toast(data.message, { icon: 'ℹ️', duration: 4500 });
+        return;
+      }
+
       setSent(true);
       if (data.data?.devResetUrl) {
         setDevResetUrl(data.data.devResetUrl);
         setEmailSent(data.data.emailSent ?? false);
         setOtpSent(false);
+        toast.success(data.message || 'Đã tạo liên kết đặt lại mật khẩu');
       } else {
         setOtpSent(true);
         setEmailSent(true);
         setCooldown(60);
+        toast.success('Đã gửi mã OTP! Hãy kiểm tra Hộp thư chính hoặc Thư mục rác (Spam).', { duration: 4500 });
       }
-      toast.success(data.message || 'Đã gửi mã OTP về Gmail của bạn');
     } catch (err) {
       const msg =
         err.response?.data?.message ||
@@ -76,7 +89,7 @@ export default function ForgotPassword() {
     e.preventDefault();
     const cleanOtp = otp.trim();
     if (!/^\d{6}$/.test(cleanOtp)) {
-      toast.error('Vui lòng nhập đúng mã OTP gồm 6 chữ số');
+      toast.error('Vui lòng nhập đủ 6 chữ số OTP');
       return;
     }
     if (newPassword.length < 6) {
@@ -128,23 +141,46 @@ export default function ForgotPassword() {
 
         <div className="auth-badge-pill">
           {otpSent ? <ShieldCheckIcon size={14} /> : <MailIcon size={14} />}
-          <span>{otpSent ? 'Xác nhận mã OTP & Mật khẩu mới' : 'Xác thực OTP qua Gmail'}</span>
+          <span>{otpSent ? 'Xác nhận mã OTP & Mật khẩu mới' : 'Xác thực OTP qua Email'}</span>
         </div>
 
         <div className="auth-title">
-          <h1>{otpSent ? 'Nhập mã OTP' : 'Quên mật khẩu'}</h1>
+          <h1>{otpSent ? 'Nhập mã xác thực OTP' : 'Quên mật khẩu'}</h1>
           <p>
             {otpSent
-              ? `Mã OTP 6 chữ số đã gửi tới ${email.trim()} (hiệu lực 5 phút)`
-              : 'Nhập email đã đăng ký — chúng tôi gửi mã OTP 6 chữ số về Gmail'}
+              ? `Mã OTP 6 chữ số (hiệu lực 5 phút) đã được gửi tới ${email.trim()}`
+              : 'Nhập email đã đăng ký — hệ thống sẽ gửi mã OTP 6 chữ số để đặt lại mật khẩu'}
           </p>
         </div>
 
         {sent && otpSent ? (
           <form className="auth-form" onSubmit={handleVerifyOtpAndReset} noValidate>
+            {/* Lưu ý kiểm tra Hộp thư chính hoặc Thư mục rác (Spam) */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.6rem',
+                padding: '0.75rem 0.9rem',
+                borderRadius: '10px',
+                background: 'rgba(245, 158, 11, 0.1)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                marginBottom: '1rem',
+                fontSize: '0.79rem',
+                lineHeight: 1.45,
+                color: 'var(--text-primary)',
+              }}
+            >
+              <AlertCircleIcon size={17} style={{ color: '#d97706', flexShrink: 0, marginTop: '2px' }} />
+              <div>
+                <strong>Chưa thấy email?</strong> Vui lòng kiểm tra cả <strong>Hộp thư chính (Inbox)</strong> và{' '}
+                <strong>Thư mục rác (Spam / Quảng cáo)</strong> vì email tự động qua SendGrid có thể rơi vào thư rác.
+              </div>
+            </div>
+
             <div className="form-group">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-                <label className="form-label" htmlFor="forgot-otp" style={{ marginBottom: 0 }}>Mã OTP (6 chữ số) *</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
+                <label className="form-label" style={{ marginBottom: 0 }}>Mã OTP (6 chữ số) *</label>
                 <button
                   type="button"
                   onClick={requestOtp}
@@ -162,22 +198,7 @@ export default function ForgotPassword() {
                   {cooldown > 0 ? `Gửi lại (${cooldown}s)` : 'Gửi lại mã OTP'}
                 </button>
               </div>
-              <div className="auth-input-wrapper">
-                <span className="auth-input-icon">
-                  <ShieldCheckIcon size={18} />
-                </span>
-                <input
-                  id="forgot-otp"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  className="form-input auth-input-with-icon"
-                  placeholder="Nhập 6 chữ số OTP..."
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  style={{ letterSpacing: '0.25em', fontWeight: 700 }}
-                />
-              </div>
+              <OtpInput value={otp} onChange={setOtp} disabled={loading} autoFocus />
             </div>
 
             <div className="form-group">
@@ -234,30 +255,40 @@ export default function ForgotPassword() {
               </div>
             </div>
 
-            <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
+            <button type="submit" className="btn btn-primary btn-full" disabled={loading || otp.length !== 6}>
               {loading ? 'Đang xác nhận...' : 'Xác nhận OTP & Đổi mật khẩu'}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSent(false);
-                setOtpSent(false);
-                setOtp('');
-                setNewPassword('');
-                setConfirmPassword('');
-              }}
-              className="btn btn-secondary btn-full"
-              style={{ marginTop: '0.5rem' }}
-            >
-              Đổi địa chỉ email khác
-            </button>
+            <div style={{ textAlign: 'center', marginTop: '0.75rem' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setSent(false);
+                  setOtpSent(false);
+                  setOtp('');
+                  setNewPassword('');
+                  setConfirmPassword('');
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--text-secondary)',
+                  fontSize: '0.84rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  padding: '0.25rem 0.5rem',
+                }}
+              >
+                Đổi địa chỉ email khác
+              </button>
+            </div>
           </form>
         ) : sent ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
               {emailSent
-                ? 'Kiểm tra hộp thư (và thư rác).'
+                ? 'Vui lòng kiểm tra Hộp thư chính hoặc Thư mục rác (Spam).'
                 : 'Đã tạo liên kết đặt lại mật khẩu thành công cho tài khoản của bạn.'}
             </p>
 
@@ -298,6 +329,32 @@ export default function ForgotPassword() {
           </div>
         ) : (
           <form className="auth-form" onSubmit={handleSendOtp} noValidate>
+            {googleNotice && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '0.55rem',
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: '10px',
+                  background: 'rgba(59, 130, 246, 0.08)',
+                  border: '1px solid rgba(59, 130, 246, 0.28)',
+                  marginBottom: '1rem',
+                  fontSize: '0.8rem',
+                  lineHeight: 1.45,
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <AlertCircleIcon size={17} style={{ color: '#2563eb', flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <div>{googleNotice}</div>
+                  <Link to="/login" style={{ display: 'inline-block', marginTop: '0.35rem', fontWeight: 600, color: 'var(--primary)' }}>
+                    → Quay lại đăng nhập bằng Google
+                  </Link>
+                </div>
+              </div>
+            )}
+
             <div className="form-group">
               <label className="form-label" htmlFor="forgot-email">Email *</label>
               <div className="auth-input-wrapper">
@@ -311,12 +368,15 @@ export default function ForgotPassword() {
                   placeholder="you@example.com"
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (googleNotice) setGoogleNotice('');
+                  }}
                 />
               </div>
             </div>
             <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
-              {loading ? 'Đang gửi mã OTP...' : 'Gửi mã OTP về Gmail'}
+              {loading ? 'Đang gửi mã OTP...' : 'Gửi mã OTP về Email'}
             </button>
           </form>
         )}

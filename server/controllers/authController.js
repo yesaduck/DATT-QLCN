@@ -466,6 +466,11 @@ exports.forgotPassword = async (req, res) => {
         success: true,
         message:
           'Tài khoản này đăng ký bằng Google. Vui lòng dùng nút "Đăng nhập với Google" thay vì đặt lại mật khẩu.',
+        data: {
+          otpSent: false,
+          emailSent: false,
+          isGoogleAccount: true,
+        },
       });
     }
 
@@ -494,7 +499,7 @@ exports.forgotPassword = async (req, res) => {
 
     return res.json({
       success: true,
-      message: `Mã OTP xác thực (6 chữ số) đã được gửi tới ${user.email}. Mã có hiệu lực trong 5 phút.`,
+      message: `Mã OTP 6 chữ số đã được gửi tới ${user.email}. Vui lòng kiểm tra Hộp thư chính hoặc Thư mục rác (Spam).`,
       data: {
         otpSent: true,
         emailSent: true,
@@ -623,7 +628,7 @@ exports.sendChangePasswordOtp = async (req, res) => {
 
     return res.json({
       success: true,
-      message: `Mã OTP xác nhận (6 chữ số) đã được gửi về ${user.email}`,
+      message: `Mã OTP 6 chữ số đã được gửi về ${user.email}. Vui lòng kiểm tra Hộp thư chính hoặc Thư mục rác (Spam).`,
       data: { email: user.email, expiresInSeconds: 300 },
     });
   } catch (err) {

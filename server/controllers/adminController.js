@@ -420,52 +420,6 @@ exports.cleanupTasks = async (req, res) => {
   }
 };
 
-// POST /api/admin/trigger-reminders & /api/admin/scan-reminders
-exports.triggerDueReminders = async (req, res) => {
-  try {
-    const { runDueTaskNotificationJob } = require('../services/scheduler');
-    const result = await runDueTaskNotificationJob();
-    return res.json({
-      success: true,
-      message: `Đã gửi email nhắc việc cho ${result.usersNotified || 0} người dùng.`,
-      ...result,
-    });
-  } catch (err) {
-    console.error('❌ Lỗi khi trigger reminders:', err.message);
-    return res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-// GET/POST /api/cron/scan-reminders (Dành cho console.cron-job.org gọi tự động)
-exports.cronScanReminders = async (req, res) => {
-  try {
-    const expectedSecret = String(process.env.CRON_SECRET || '').trim();
-    if (expectedSecret) {
-      const providedSecret = String(
-        req.query.secret ||
-          req.query.key ||
-          req.headers['x-cron-secret'] ||
-          (req.headers.authorization || '').replace(/^Bearer\s+/i, '')
-      ).trim();
-
-      if (providedSecret !== expectedSecret) {
-        return res.status(401).json({ success: false, message: 'Cron secret không hợp lệ' });
-      }
-    }
-
-    const { runDueTaskNotificationJob } = require('../services/scheduler');
-    const result = await runDueTaskNotificationJob();
-    return res.json({
-      success: true,
-      message: `Đã quét và gửi email nhắc việc cho ${result.usersNotified || 0} người dùng.`,
-      ...result,
-    });
-  } catch (err) {
-    console.error('❌ Lỗi cronScanReminders:', err.message);
-    return res.status(500).json({ success: false, message: 'Lỗi khi quét và gửi nhắc việc' });
-  }
-};
-
 // POST /api/admin/test-email (Kiểm tra kết nối và gửi thử 1 email qua SendGrid API)
 exports.testEmail = async (req, res) => {
   try {

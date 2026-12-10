@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import api from '../services/api';
 import ConfirmModal from './ConfirmModal';
 import ModalOverlay from '../../components/ModalOverlay';
+import OtpInput from '../../components/OtpInput';
 import {
   EyeIcon,
   EyeOffIcon,
@@ -1131,29 +1132,18 @@ export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
                     )}
                   </div>
 
-                  {/* Xác thực mã OTP qua Gmail */}
+                  {/* Xác thực mã OTP qua Email */}
                   <div className="form-group">
-                    <label className="form-label">Mã xác nhận OTP qua Gmail (6 chữ số) *</label>
-                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        className="form-input"
-                        style={{ flex: 1, letterSpacing: '0.2em', fontWeight: 700 }}
-                        placeholder="Nhập 6 chữ số OTP..."
-                        value={otp}
-                        onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        required
-                      />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <label className="form-label" style={{ marginBottom: 0 }}>Mã xác nhận OTP (6 chữ số) *</label>
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="btn btn-secondary btn-sm"
                         onClick={handleSendPasswordOtp}
                         disabled={otpSending || otpCooldown > 0}
-                        style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                        style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
                       >
-                        <MailIcon size={15} />
+                        <MailIcon size={14} />
                         <span>
                           {otpSending
                             ? 'Đang gửi...'
@@ -1165,10 +1155,31 @@ export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
                         </span>
                       </button>
                     </div>
-                    <div style={{ fontSize: '0.73rem', color: otpSent ? '#10b981' : 'var(--text-muted)', marginTop: 6 }}>
-                      {otpSent
-                        ? `✓ Đã gửi mã OTP (hiệu lực 5 phút) tới email: ${userData.email}`
-                        : `Bấm "Gửi mã OTP" để nhận mã xác thực gửi về email ${userData.email || 'của bạn'}.`}
+
+                    <OtpInput value={otp} onChange={setOtp} disabled={loading} />
+
+                    <div
+                      style={{
+                        marginTop: '0.6rem',
+                        padding: '0.55rem 0.75rem',
+                        borderRadius: '8px',
+                        fontSize: '0.74rem',
+                        lineHeight: 1.45,
+                        background: otpSent ? 'rgba(245, 158, 11, 0.1)' : 'var(--bg-elevated)',
+                        border: otpSent ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid var(--border)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      {otpSent ? (
+                        <>
+                          <strong style={{ color: '#059669' }}>✓ Đã gửi OTP (hiệu lực 5 phút) tới {userData.email}.</strong>{' '}
+                          Vui lòng kiểm tra <strong>Hộp thư chính (Inbox)</strong> và cả <strong>Thư mục rác (Spam / Quảng cáo)</strong> vì email từ SendGrid có thể rơi vào thư rác.
+                        </>
+                      ) : (
+                        <>
+                          Bấm <strong>Gửi mã OTP</strong> để nhận mã 6 số tại <strong>{userData.email || 'email của bạn'}</strong> (kiểm tra cả Hộp thư chính hoặc Thư mục rác).
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -1247,16 +1258,10 @@ export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                     {[
                       {
-                        key: 'email_reminders',
-                        icon: MailIcon,
-                        title: 'Email nhắc nhở nhiệm vụ hàng ngày',
-                        desc: 'Nhận tóm tắt danh sách công việc cần làm vào mỗi buổi sáng qua email',
-                      },
-                      {
                         key: 'due_date_alerts',
                         icon: ClockIcon,
                         title: 'Cảnh báo hạn chót (Deadline 24h)',
-                        desc: 'Tự động cảnh báo khi có công việc sắp đến hạn trong vòng 24 giờ tới',
+                        desc: 'Tự động cảnh báo trong ứng dụng khi có công việc sắp đến hạn trong vòng 24 giờ tới',
                       },
                       {
                         key: 'system_updates',

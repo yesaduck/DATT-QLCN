@@ -14,6 +14,7 @@ router.post('/categories', taskCtrl.createCategory);
 router.delete('/categories/:id', taskCtrl.deleteCategory);
 
 router.get('/by-date', taskCtrl.getTasksByDate);
+router.patch('/reorder', taskCtrl.reorderTasks);
 router.get('/', taskCtrl.getTasks);
 router.post('/', taskCtrl.createTask);
 router.get('/:id', taskCtrl.getTask);

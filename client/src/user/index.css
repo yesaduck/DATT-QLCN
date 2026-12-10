@@ -1,4 +1,4 @@
-﻿/* ============================================
+/* ============================================
    DESIGN TOKENS - Modern Soft Purple Minimal SaaS
    ============================================ */
 :root {
@@ -1315,6 +1315,28 @@ p  { color: var(--text-secondary); font-size: 0.92rem; }
   border: 2px dashed var(--primary);
   box-shadow: var(--shadow-lg);
   background: var(--bg-card);
+}
+
+.task-card.drop-before::before,
+.task-card.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 8px rgba(81, 69, 229, 0.45);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.task-card.drop-before::before {
+  top: -7px;
+}
+
+.task-card.drop-after::after {
+  bottom: -7px;
 }
 
 .task-card.completed-card {

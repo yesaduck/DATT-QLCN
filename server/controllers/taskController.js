@@ -221,7 +221,7 @@ const logActivity = async (task, userId, action, field, oldVal, newVal) => {
 // GET /api/tasks/dashboard — một request thay cho tasks + stats + categories
 exports.getDashboard = async (req, res) => {
   try {
-    const { sort = 'createdAt', order = 'DESC', page = 1, limit = 100 } = req.query;
+    const { sort = 'position', order = 'ASC', page = 1, limit = 100 } = req.query;
     const built = await buildTaskWhereForUser(req);
     if (built.error) {
       return res.status(built.error.status).json({ success: false, message: built.error.message });
@@ -230,15 +230,21 @@ exports.getDashboard = async (req, res) => {
     const limitNum = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
     const pageNum = Math.max(parseInt(page, 10) || 1, 1);
     const offset = (pageNum - 1) * limitNum;
-    const sortCol = ['createdAt', 'updatedAt', 'due_date', 'priority', 'title'].includes(sort) ? sort : 'createdAt';
-    const sortDir = String(order).toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+    const sortCol = ['position', 'createdAt', 'updatedAt', 'due_date', 'priority', 'title'].includes(sort)
+      ? sort
+      : 'position';
+    const sortDir = String(order).toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+    const orderClause =
+      sortCol === 'position'
+        ? [['position', 'ASC'], ['createdAt', 'DESC']]
+        : [[sortCol, sortDir]];
 
     const [count, rows, stats, categories] = await Promise.all([
       Task.count({ where }),
       Task.findAll({
         where,
         include: TASK_INCLUDE,
-        order: [[sortCol, sortDir]],
+        order: orderClause,
         limit: limitNum,
         offset,
       }),
@@ -269,7 +275,7 @@ exports.getDashboard = async (req, res) => {
 // GET /api/tasks
 exports.getTasks = async (req, res) => {
   try {
-    const { sort = 'createdAt', order = 'DESC', page = 1, limit = 50 } = req.query;
+    const { sort = 'position', order = 'ASC', page = 1, limit = 50 } = req.query;
     const built = await buildTaskWhereForUser(req);
     if (built.error) {
       return res.status(built.error.status).json({ success: false, message: built.error.message });
@@ -278,15 +284,21 @@ exports.getTasks = async (req, res) => {
     const limitNum = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
     const pageNum = Math.max(parseInt(page, 10) || 1, 1);
     const offset = (pageNum - 1) * limitNum;
-    const sortCol = ['createdAt', 'updatedAt', 'due_date', 'priority', 'title'].includes(sort) ? sort : 'createdAt';
-    const sortDir = String(order).toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+    const sortCol = ['position', 'createdAt', 'updatedAt', 'due_date', 'priority', 'title'].includes(sort)
+      ? sort
+      : 'position';
+    const sortDir = String(order).toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+    const orderClause =
+      sortCol === 'position'
+        ? [['position', 'ASC'], ['createdAt', 'DESC']]
+        : [[sortCol, sortDir]];
 
     const [count, rows] = await Promise.all([
       Task.count({ where }),
       Task.findAll({
         where,
         include: TASK_INCLUDE,
-        order: [[sortCol, sortDir]],
+        order: orderClause,
         limit: limitNum,
         offset,
       }),
@@ -322,11 +334,22 @@ exports.createTask = async (req, res) => {
       if (member.role === 'viewer') return res.status(403).json({ success: false, message: 'Tài khoản của bạn chỉ có quyền xem (Viewer), không thể tạo nhiệm vụ' });
     }
 
+    const taskStatus = ['todo', 'in_progress', 'done', 'cancelled'].includes(req.body.status)
+      ? req.body.status
+      : 'todo';
+
+    const minPos = await Task.min('position', {
+      where: project_id ? { project_id, status: taskStatus } : { user_id: req.user.id, status: taskStatus },
+    });
+    const nextPosition = Number.isFinite(minPos) ? minPos - 1 : 0;
+
     const task = await Task.create({
       user_id: req.user.id,
       title: title ? title.trim() : '',
       description: description || null,
+      status: taskStatus,
       priority: priority || 'medium',
+      position: nextPosition,
       due_date: due_date || null,
       start_time: start_time || null,
       end_time: end_time || null,
@@ -617,6 +640,63 @@ exports.updateStatus = async (req, res) => {
   } catch (err) {
     console.error("❌ Lỗi:", err.message);
     return res.status(500).json({ success: false, message: "Đã có lỗi xảy ra trên hệ thống. Vui lòng thử lại sau." });
+  }
+};
+
+// PATCH /api/tasks/reorder
+exports.reorderTasks = async (req, res) => {
+  try {
+    const rawIds = Array.isArray(req.body?.orderedIds) ? req.body.orderedIds : [];
+    const orderedIds = rawIds.map((id) => parseInt(id, 10)).filter((id) => Number.isInteger(id) && id > 0);
+    if (orderedIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'Danh sách nhiệm vụ cần sắp xếp không hợp lệ' });
+    }
+
+    const foundTasks = await Task.findAll({
+      where: { id: { [Op.in]: orderedIds } },
+      attributes: ['id', 'user_id', 'project_id'],
+    });
+    if (foundTasks.length === 0) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy nhiệm vụ để sắp xếp' });
+    }
+
+    // Kiểm tra quyền sở hữu / thành viên project
+    const projectIds = [...new Set(foundTasks.map((t) => t.project_id).filter(Boolean))];
+    const allowedProjectSet = new Set();
+    if (projectIds.length > 0 && req.user.role !== 'admin') {
+      const memberships = await ProjectMember.findAll({
+        where: { project_id: { [Op.in]: projectIds }, user_id: req.user.id },
+      });
+      for (const m of memberships) {
+        if (m.role !== 'viewer') allowedProjectSet.add(m.project_id);
+      }
+    }
+
+    for (const t of foundTasks) {
+      const isAllowed =
+        req.user.role === 'admin' ||
+        t.user_id === req.user.id ||
+        (t.project_id && allowedProjectSet.has(t.project_id));
+      if (!isAllowed) {
+        return res.status(403).json({ success: false, message: 'Không có quyền sắp xếp nhiệm vụ này' });
+      }
+    }
+
+    const foundSet = new Set(foundTasks.map((t) => t.id));
+    const validIds = orderedIds.filter((id) => foundSet.has(id));
+
+    await sequelize.transaction(async (tx) => {
+      await Promise.all(
+        validIds.map((id, idx) =>
+          Task.update({ position: idx }, { where: { id }, transaction: tx })
+        )
+      );
+    });
+
+    return res.json({ success: true, message: 'Đã lưu thứ tự nhiệm vụ', data: { orderedIds: validIds } });
+  } catch (err) {
+    console.error('❌ reorderTasks:', err.message);
+    return res.status(500).json({ success: false, message: 'Không thể lưu thứ tự nhiệm vụ' });
   }
 };
 

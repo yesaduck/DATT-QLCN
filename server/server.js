@@ -79,10 +79,6 @@ const start = async () => {
       console.log(`\n🚀 Server đang chạy tại http://localhost:${PORT}`);
       console.log(`📖 API Docs: http://localhost:${PORT}/api/docs`);
       console.log(`❤️  Health: http://localhost:${PORT}/api/health\n`);
-      
-      // 4. Khởi động cron job gửi email tự động
-      const { startScheduler } = require('./services/scheduler');
-      startScheduler();
     });
 
     server.on('error', (err) => {

@@ -68,6 +68,7 @@ async function ensureSchema(sequelize) {
       onDelete: 'SET NULL',
     });
     await add('story_points', { type: DataTypes.INTEGER, allowNull: true, defaultValue: null });
+    await add('position', { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 });
     await add('start_time', { type: DataTypes.STRING(10), allowNull: true, defaultValue: null });
     await add('end_time', { type: DataTypes.STRING(10), allowNull: true, defaultValue: null });
     await add('is_edited', { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false });

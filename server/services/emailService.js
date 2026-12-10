@@ -108,98 +108,7 @@ const sendOtpEmail = async (toEmail, otpCode) => {
 };
 
 /**
- * 2. Gửi email cảnh báo nhiệm vụ sắp hết hạn (trong vòng 2 ngày)
- */
-const sendTaskReminderEmail = async (toEmail, userName, tasks) => {
-  if (!tasks || tasks.length === 0) {
-    return { success: true, message: 'Không có nhiệm vụ nào sắp hết hạn' };
-  }
-
-  const frontendUrl = (
-    process.env.CLIENT_URL ||
-    process.env.USER_FRONTEND_URL ||
-    'https://datt-qlcn.vercel.app'
-  ).replace(/\/$/, '');
-
-  const priorityLabels = {
-    urgent: { text: 'Khẩn cấp', color: '#ef4444' },
-    high: { text: 'Cao', color: '#f97316' },
-    medium: { text: 'Trung bình', color: '#eab308' },
-    low: { text: 'Thấp', color: '#3b82f6' },
-  };
-
-  const tasksHtml = tasks
-    .map((task) => {
-      const pInfo = priorityLabels[task.priority] || { text: task.priority || 'Bình thường', color: '#6b7280' };
-      const dueDateStr = task.due_date ? new Date(task.due_date).toLocaleDateString('vi-VN') : 'Không có';
-
-      return `
-        <tr style="border-bottom: 1px solid #e5e7eb;">
-          <td style="padding: 10px 12px; font-weight: 600; color: #2563eb;">#${task.id}</td>
-          <td style="padding: 10px 12px; color: #1f2937;">
-            <div style="font-weight: 600;">${task.title}</div>
-            ${task.description ? `<div style="font-size: 12px; color: #6b7280; margin-top: 2px;">${task.description.substring(0, 80)}${task.description.length > 80 ? '...' : ''}</div>` : ''}
-          </td>
-          <td style="padding: 10px 12px;">
-            <span style="display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 12px; font-weight: 600; background-color: ${pInfo.color}15; color: ${pInfo.color};">
-              ${pInfo.text}
-            </span>
-          </td>
-          <td style="padding: 10px 12px; font-weight: 600; color: #dc2626; white-space: nowrap;">
-            📅 ${dueDateStr}
-          </td>
-        </tr>
-      `;
-    })
-    .join('');
-
-  const html = `
-    <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;">
-      <div style="background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); padding: 22px 28px; color: #ffffff;">
-        <h2 style="margin: 0 0 6px 0; font-size: 19px;">⚠️ Nhắc nhở: Bạn có ${tasks.length} nhiệm vụ sắp hết hạn</h2>
-        <p style="margin: 0; font-size: 13px; color: #dbeafe;">Hệ thống thông báo tự động từ TaskFlow (hạn trong 2 ngày tới)</p>
-      </div>
-      <div style="padding: 24px 28px; color: #374151;">
-        <p style="margin-top: 0;">Xin chào <strong>${userName || 'bạn'}</strong>,</p>
-        <p>Hệ thống ghi nhận các nhiệm vụ dưới đây sắp đến hạn hoặc cần được xử lý sớm:</p>
-        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin: 18px 0; font-size: 13px; border: 1px solid #e5e7eb;">
-          <thead>
-            <tr style="background: #f9fafb; border-bottom: 2px solid #e5e7eb; text-align: left; color: #4b5563;">
-              <th style="padding: 10px 12px; width: 56px;">ID</th>
-              <th style="padding: 10px 12px;">Nhiệm vụ</th>
-              <th style="padding: 10px 12px; width: 105px;">Ưu tiên</th>
-              <th style="padding: 10px 12px; width: 115px;">Hạn chót</th>
-            </tr>
-          </thead>
-          <tbody>${tasksHtml}</tbody>
-        </table>
-        <div style="text-align: center; margin: 24px 0 8px 0;">
-          <a href="${frontendUrl}/dashboard" style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; padding: 11px 24px; border-radius: 8px; font-weight: 600;">
-            Mở TaskFlow &amp; Cập nhật tiến độ
-          </a>
-        </div>
-      </div>
-      <div style="background: #f9fafb; border-top: 1px solid #e5e7eb; padding: 14px 28px; text-align: center; font-size: 12px; color: #9ca3af;">
-        Đây là email tự động (No-Reply) từ hệ thống TaskFlow. Vui lòng không trả lời email này.
-      </div>
-    </div>
-  `;
-
-  const result = await sendViaSendGrid({
-    to: toEmail,
-    fromName: process.env.MAIL_FROM_NAME || 'TaskFlow Nhắc Việc (No-Reply)',
-    subject: `[TaskFlow] ⚠️ Nhắc nhở: Bạn có ${tasks.length} nhiệm vụ sắp hết hạn`,
-    html,
-  });
-
-  if (result.success) {
-    console.log(`✅ [SendGrid] Đã gửi email nhắc việc đến: ${toEmail} (MessageId: ${result.messageId})`);
-  }
-  return result;
-};
-
-/**
- * 3. Gửi email liên kết đặt lại mật khẩu (dùng làm fallback nếu cần)
+ * 2. Gửi email liên kết đặt lại mật khẩu (dùng làm fallback nếu cần)
  */
 const sendPasswordResetEmail = async (toEmail, userName, resetUrl) => {
   const html = `
@@ -224,7 +133,7 @@ const sendPasswordResetEmail = async (toEmail, userName, resetUrl) => {
 };
 
 /**
- * 4. Gửi email kiểm tra kết nối SendGrid (dùng cho Admin System & script test)
+ * 3. Gửi email kiểm tra kết nối SendGrid (dùng cho Admin System & script test)
  */
 const sendTestEmail = async (toEmail) => {
   const cfg = getSendGridConfig();
@@ -238,7 +147,7 @@ const sendTestEmail = async (toEmail) => {
         <p style="margin: 4px 0;"><strong>Người gửi:</strong> ${fromEmail}</p>
         <p style="margin: 4px 0;"><strong>Người nhận:</strong> ${toEmail}</p>
       </div>
-      <p>Các tính năng <strong>gửi mã OTP</strong> và <strong>nhắc nhở nhiệm vụ sắp hết hạn</strong> đã sẵn sàng hoạt động trên cả Local và Cloud (Render).</p>
+      <p>Chức năng <strong>gửi mã OTP xác thực qua Email</strong> đã sẵn sàng hoạt động trên cả Local và Cloud (Render).</p>
       <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
       <p style="font-size: 12px; color: #94a3b8; margin-bottom: 0;">Đây là email tự động (No-Reply) từ TaskFlow. Vui lòng không trả lời email này.</p>
     </div>
@@ -257,8 +166,6 @@ module.exports = {
   getFromEmail,
   sendEmail: sendViaSendGrid,
   sendOtpEmail,
-  sendTaskReminderEmail,
-  sendDueTasksReminder: sendTaskReminderEmail,
   sendPasswordResetEmail,
   sendTestEmail,
 };
