@@ -224,18 +224,28 @@ export default function UsersPage() {
           🔄 Đồng bộ Database
         </button>
 
-        {(search || roleFilter !== 'all' || statusFilter !== 'all') && (
-          <button
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              setSearch('');
-              setRoleFilter('all');
-              setStatusFilter('all');
-            }}
-          >
-            ✕ Xóa bộ lọc
-          </button>
-        )}
+        {(() => {
+          const hasActiveFilters = Boolean(search || roleFilter !== 'all' || statusFilter !== 'all');
+          return (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!hasActiveFilters}
+              onClick={() => {
+                setSearch('');
+                setRoleFilter('all');
+                setStatusFilter('all');
+              }}
+              style={{
+                opacity: hasActiveFilters ? 1 : 0.55,
+                cursor: hasActiveFilters ? 'pointer' : 'default',
+              }}
+              title={hasActiveFilters ? 'Xóa toàn bộ bộ lọc đang chọn' : 'Chưa có bộ lọc nào được áp dụng'}
+            >
+              ✕ Xóa bộ lọc
+            </button>
+          );
+        })()}
       </div>
 
       <div className="data-table-wrapper">

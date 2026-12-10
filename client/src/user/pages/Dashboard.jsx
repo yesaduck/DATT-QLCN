@@ -23,6 +23,7 @@ import {
   TrashIcon,
   HistoryIcon,
   LightbulbIcon,
+  GripVerticalIcon,
 } from '../../components/Icons';
 
 const ProjectDetailPage = lazy(() => import('./ProjectDetailPage'));
@@ -115,6 +116,7 @@ function TaskCard({
 
   return (
     <div
+      data-task-id={task.id}
       className={`task-card ${isDragging ? 'dragging' : ''} ${dropClass} ${isDone ? 'completed-card' : ''}`}
       onClick={() => onEdit(task)}
       draggable
@@ -123,6 +125,11 @@ function TaskCard({
       onDragOver={(e) => onCardDragOver && onCardDragOver(e, task)}
       onDrop={(e) => onCardDrop && onCardDrop(e, task)}
     >
+      {dropPlacement && (
+        <span className={`task-drop-pill ${dropPlacement}`}>
+          ↓ Thả vào đây
+        </span>
+      )}
       <div className="task-card-actions" onClick={e => e.stopPropagation()}>
         {task.is_edited && (
           <button
@@ -142,7 +149,11 @@ function TaskCard({
         </button>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+        <span className="task-drag-handle" title="Kéo lên hoặc xuống để sắp xếp vị trí">
+          <GripVerticalIcon size={15} />
+        </span>
+
         {/* Quick Checkbox */}
         <button
           className={`task-checkbox ${isDone ? 'checked' : ''}`}
@@ -474,11 +485,71 @@ export default function Dashboard() {
     setDragOverTarget(null);
   };
 
+  // Tính toán vị trí chèn chính xác theo tọa độ chuột (hoạt động cả trên thẻ lẫn khe giữa các thẻ)
+  const findDropSlot = (containerEl, clientY, targetStatus, draggedId) => {
+    const colOrder = sortedTasks.filter((t) => t.status === targetStatus);
+    const otherTasks = colOrder.filter((t) => t.id !== draggedId);
+    if (otherTasks.length === 0) {
+      return { targetTaskId: null, placement: 'after', isNoOp: draggedId != null && colOrder.some((t) => t.id === draggedId) };
+    }
+
+    const cardEls = containerEl
+      ? Array.from(containerEl.querySelectorAll('[data-task-id]')).filter(
+          (el) => Number(el.dataset.taskId) !== draggedId
+        )
+      : [];
+
+    let targetTaskId = null;
+    let placement = 'after';
+
+    if (cardEls.length > 0) {
+      for (const el of cardEls) {
+        const rect = el.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        if (clientY < midY) {
+          targetTaskId = Number(el.dataset.taskId);
+          placement = 'before';
+          break;
+        }
+      }
+      if (targetTaskId == null) {
+        targetTaskId = Number(cardEls[cardEls.length - 1].dataset.taskId);
+        placement = 'after';
+      }
+    } else {
+      targetTaskId = otherTasks[otherTasks.length - 1].id;
+      placement = 'after';
+    }
+
+    // Kiểm tra xem thả tại vị trí này có giữ nguyên thứ tự cũ không
+    let isNoOp = false;
+    const draggedTask = tasks.find((t) => t.id === draggedId);
+    if (draggedTask && draggedTask.status === targetStatus) {
+      let insertIdx = otherTasks.length;
+      const tIdx = otherTasks.findIndex((t) => t.id === targetTaskId);
+      if (tIdx !== -1) {
+        insertIdx = placement === 'after' ? tIdx + 1 : tIdx;
+      }
+      const nextOrder = [...otherTasks];
+      nextOrder.splice(insertIdx, 0, draggedTask);
+      isNoOp = nextOrder.every((t, i) => t.id === colOrder[i]?.id);
+    }
+
+    return { targetTaskId, placement, isNoOp };
+  };
+
   const handleDragOver = (e, colKey) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     if (dragOverCol !== colKey) {
       setDragOverCol(colKey);
+    }
+
+    const slot = findDropSlot(e.currentTarget, e.clientY, colKey, draggingTaskId);
+    if (slot.isNoOp || slot.targetTaskId == null) {
+      if (dragOverTarget) setDragOverTarget(null);
+    } else if (dragOverTarget?.taskId !== slot.targetTaskId || dragOverTarget?.placement !== slot.placement) {
+      setDragOverTarget({ taskId: slot.targetTaskId, placement: slot.placement });
     }
   };
 
@@ -539,51 +610,64 @@ export default function Dashboard() {
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
 
-    const draggedId = draggingTaskId;
-    if (draggedId === targetTask.id) {
-      if (dragOverTarget) setDragOverTarget(null);
-      return;
-    }
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    const placement = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    const containerEl = e.currentTarget.closest('[data-drop-container]') || e.currentTarget.parentElement;
+    const slot = findDropSlot(containerEl, e.clientY, targetTask.status, draggingTaskId);
 
     if (dragOverCol !== targetTask.status) {
       setDragOverCol(targetTask.status);
     }
-    if (dragOverTarget?.taskId !== targetTask.id || dragOverTarget?.placement !== placement) {
-      setDragOverTarget({ taskId: targetTask.id, placement });
+    if (slot.isNoOp || slot.targetTaskId == null) {
+      if (dragOverTarget) setDragOverTarget(null);
+    } else if (dragOverTarget?.taskId !== slot.targetTaskId || dragOverTarget?.placement !== slot.placement) {
+      setDragOverTarget({ taskId: slot.targetTaskId, placement: slot.placement });
     }
+  };
+
+  const resolveDropSlot = (containerEl, clientY, targetStatus, draggedId) => {
+    if (dragOverTarget?.taskId && dragOverTarget.taskId !== draggedId) {
+      const targetObj = tasks.find((t) => t.id === dragOverTarget.taskId);
+      if (targetObj && targetObj.status === targetStatus) {
+        return {
+          targetTaskId: dragOverTarget.taskId,
+          placement: dragOverTarget.placement,
+          isNoOp: false,
+        };
+      }
+    }
+    return findDropSlot(containerEl, clientY, targetStatus, draggedId);
   };
 
   const handleCardDrop = async (e, targetTask) => {
     e.preventDefault();
     e.stopPropagation();
 
-    const rect = e.currentTarget.getBoundingClientRect();
-    const placement = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    const taskId = parseInt(e.dataTransfer.getData('text/plain'), 10);
+    const containerEl = e.currentTarget.closest('[data-drop-container]') || e.currentTarget.parentElement;
+    const slot = resolveDropSlot(containerEl, e.clientY, targetTask.status, taskId || draggingTaskId);
 
     setDragOverCol(null);
     setDragOverTarget(null);
     setDraggingTaskId(null);
 
-    const taskId = parseInt(e.dataTransfer.getData('text/plain'), 10);
-    if (!taskId || taskId === targetTask.id) return;
+    if (!taskId || slot.isNoOp) return;
 
-    await reorderAndPersist(taskId, targetTask.status, targetTask.id, placement);
+    await reorderAndPersist(taskId, targetTask.status, slot.targetTaskId, slot.placement);
   };
 
   const handleDrop = async (e, targetStatus) => {
     e.preventDefault();
-    setDragOverCol(null);
-    setDragOverTarget(null);
-    setDraggingTaskId(null); // Always clean up dragging state immediately
-
     const taskIdStr = e.dataTransfer.getData('text/plain');
     const taskId = parseInt(taskIdStr, 10);
-    if (!taskId) return;
 
-    await reorderAndPersist(taskId, targetStatus, null, 'after');
+    const slot = resolveDropSlot(e.currentTarget, e.clientY, targetStatus, taskId || draggingTaskId);
+
+    setDragOverCol(null);
+    setDragOverTarget(null);
+    setDraggingTaskId(null);
+
+    if (!taskId || slot.isNoOp) return;
+
+    await reorderAndPersist(taskId, targetStatus, slot.targetTaskId, slot.placement);
   };
 
   // Quick inline add
@@ -1003,7 +1087,12 @@ export default function Dashboard() {
 
           {/* Kanban Board with Drag and Drop */}
           {filterStatus ? (
-            <div style={{ display: 'grid', gap: '0.65rem' }}>
+            <div
+              data-drop-container={filterStatus}
+              style={{ display: 'grid', gap: '0.65rem' }}
+              onDragOver={(e) => handleDragOver(e, filterStatus)}
+              onDrop={(e) => handleDrop(e, filterStatus)}
+            >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
                 <h3 style={{ fontSize: '0.95rem', color: 'var(--text-secondary)' }}>
                   Đang lọc: {STATUS_COLS.find(s => s.key === filterStatus)?.label} ({tasks.length})
@@ -1045,11 +1134,13 @@ export default function Dashboard() {
                 return (
                   <div
                     key={col.key}
+                    data-drop-container={col.key}
                     className={`kanban-col ${isDragOver ? 'drag-over' : ''}`}
                     onDragOver={(e) => handleDragOver(e, col.key)}
                     onDragLeave={(e) => {
                       if (e.currentTarget.contains(e.relatedTarget)) return;
                       setDragOverCol(null);
+                      setDragOverTarget(null);
                     }}
                     onDrop={(e) => handleDrop(e, col.key)}
                   >

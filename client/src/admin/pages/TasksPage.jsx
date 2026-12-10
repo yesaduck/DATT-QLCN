@@ -270,18 +270,28 @@ export default function TasksPage() {
           <option value="urgent">Khẩn cấp</option>
         </select>
 
-        {(filterStatus || filterPriority || search) && (
-          <button
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              setFilterStatus('');
-              setFilterPriority('');
-              setSearch('');
-            }}
-          >
-            ✕ Xóa bộ lọc
-          </button>
-        )}
+        {(() => {
+          const hasActiveFilters = Boolean(filterStatus || filterPriority || search);
+          return (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!hasActiveFilters}
+              onClick={() => {
+                setFilterStatus('');
+                setFilterPriority('');
+                setSearch('');
+              }}
+              style={{
+                opacity: hasActiveFilters ? 1 : 0.55,
+                cursor: hasActiveFilters ? 'pointer' : 'default',
+              }}
+              title={hasActiveFilters ? 'Xóa toàn bộ bộ lọc đang chọn' : 'Chưa có bộ lọc nào được áp dụng'}
+            >
+              ✕ Xóa bộ lọc
+            </button>
+          );
+        })()}
 
         {viewMode === 'grouped' && groupedByUser.length > 0 && (
           <div style={{ display: 'flex', gap: '0.35rem', marginLeft: 'auto' }}>
