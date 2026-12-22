@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import AccountSettingsModal from './AccountSettingsModal';
 import ConfirmModal from './ConfirmModal';
 import ModalOverlay from '../../components/ModalOverlay';
+import { useTranslation } from '../../config/i18n';
 import {
   TaskFlowLogo,
   HomeIcon,
@@ -57,6 +58,7 @@ export default function Sidebar({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { t } = useTranslation();
   const { user: authUser, logout, updateUser } = useAuth();
   const displayUser = user || authUser;
 
@@ -263,7 +265,7 @@ export default function Sidebar({
 
         <nav className="sidebar-nav">
           <div className="sidebar-section-label">
-            <span>Không gian làm việc</span>
+            <span>{t('sidebar.workspace')}</span>
           </div>
 
           {/* Bảng nhiệm vụ chính (Kanban Board) */}
@@ -278,7 +280,7 @@ export default function Sidebar({
             }}
           >
             <span className="nav-icon"><HomeIcon size={18} /></span>
-            <span>Bảng nhiệm vụ</span>
+            <span>{t('sidebar.board')}</span>
           </button>
 
           {/* Projects Button */}
@@ -291,7 +293,7 @@ export default function Sidebar({
             }}
           >
             <span className="nav-icon"><FolderKanbanIcon size={18} /></span>
-            <span>Projects (Dự án)</span>
+            <span>{t('sidebar.projects')}</span>
           </button>
 
           {/* Quick Statistics Button */}
@@ -303,23 +305,23 @@ export default function Sidebar({
             }}
           >
             <span className="nav-icon"><BarChartIcon size={18} /></span>
-            <span>Biểu đồ & Thành tựu</span>
+            <span>{t('sidebar.stats')}</span>
           </button>
 
           <div className="sidebar-section-label" style={{ marginTop: '0.75rem' }}>
-            <span>Lọc trạng thái</span>
+            <span>{t('sidebar.statusFilter')}</span>
           </div>
 
           {[
-            { icon: ClipboardListIcon, label: 'Cần làm', filter: 'todo' },
-            { icon: ZapIcon, label: 'Đang làm', filter: 'in_progress' },
-            { icon: CheckCircleIcon, label: 'Hoàn thành', filter: 'done' },
+            { icon: ClipboardListIcon, label: t('sidebar.todo'), filter: 'todo' },
+            { icon: ZapIcon, label: t('sidebar.inProgress'), filter: 'in_progress' },
+            { icon: CheckCircleIcon, label: t('sidebar.done'), filter: 'done' },
           ].map(item => {
             const Icon = item.icon;
             const isActive = !location.pathname.startsWith('/projects') && activeFilter === item.filter && !activeCategory;
             return (
               <button
-                key={item.label}
+                key={item.filter}
                 className={`nav-item ${isActive ? 'active' : ''}`}
                 onClick={() => {
                   if (location.pathname.startsWith('/projects')) {
@@ -337,7 +339,7 @@ export default function Sidebar({
           })}
 
           <div className="sidebar-section-label" style={{ marginTop: '0.75rem' }}>
-            <span>Danh mục</span>
+            <span>{t('sidebar.categories')}</span>
             <button
               style={{
                 background: 'none',
@@ -358,7 +360,7 @@ export default function Sidebar({
 
           {categories.length === 0 ? (
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', padding: '0.4rem 0.75rem' }}>
-              Chưa có danh mục nào
+              {t('sidebar.noCategories')}
             </p>
           ) : (
             categories.map(cat => {
@@ -431,7 +433,7 @@ export default function Sidebar({
               title="Chuyển sang Bảng điều khiển Quản trị viên (Admin)"
             >
               <ShieldCheckIcon size={14} style={{ flexShrink: 0, color: '#e0e7ff' }} />
-              <span style={{ fontWeight: 600, letterSpacing: '0.1px', whiteSpace: 'nowrap' }}>Bảng Quản trị Admin</span>
+              <span style={{ fontWeight: 600, letterSpacing: '0.1px', whiteSpace: 'nowrap' }}>{t('sidebar.adminPanel')}</span>
               <span
                 style={{
                   fontSize: '0.62rem',
@@ -482,10 +484,10 @@ export default function Sidebar({
             type="button"
             className="sidebar-logout-button"
             onClick={handleLogout}
-            title="Đăng xuất khỏi hệ thống"
+            title={t('sidebar.logout')}
           >
             <LogOutIcon size={16} />
-            <span>Đăng xuất</span>
+            <span>{t('sidebar.logout')}</span>
           </button>
         </div>
       </aside>

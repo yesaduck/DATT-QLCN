@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Outlet } from 'react-router-dom';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import toast from 'react-hot-toast';
 import AccountSettingsModal from './AccountSettingsModal';
+import { useTranslation } from '../../config/i18n';
 import {
   ShieldIcon,
   BarChartIcon,
@@ -13,13 +14,14 @@ import {
 } from '../../components/Icons';
 
 const NAV = [
-  { key: 'dashboard', icon: BarChartIcon, label: 'Tổng quan hệ thống', path: '/admin/dashboard' },
-  { key: 'users', icon: UserIcon, label: 'Quản lý người dùng', path: '/admin/users' },
-  { key: 'tasks', icon: ClipboardListIcon, label: 'Tất cả nhiệm vụ', path: '/admin/tasks' },
-  { key: 'system', icon: SettingsIcon, label: 'Hệ thống & Dữ liệu', path: '/admin/system' },
+  { key: 'dashboard', icon: BarChartIcon, labelKey: 'admin.nav.dashboard', path: '/admin/dashboard' },
+  { key: 'users', icon: UserIcon, labelKey: 'admin.nav.users', path: '/admin/users' },
+  { key: 'tasks', icon: ClipboardListIcon, labelKey: 'admin.nav.tasks', path: '/admin/tasks' },
+  { key: 'system', icon: SettingsIcon, labelKey: 'admin.nav.system', path: '/admin/system' },
 ];
 
 export default function AdminLayout({ children, active }) {
+  const { t } = useTranslation();
   const { admin, logout, updateAdmin } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -70,7 +72,7 @@ export default function AdminLayout({ children, active }) {
         </div>
 
         <nav className="sidebar-nav">
-          <div className="nav-section">Quản lý & Giám sát</div>
+          <div className="nav-section">{t('admin.nav.section')}</div>
           {NAV.map((item) => {
             const NavIcon = item.icon;
             const isActive = activeKey === item.key;
@@ -84,7 +86,7 @@ export default function AdminLayout({ children, active }) {
                 }}
               >
                 <span className="nav-icon"><NavIcon size={18} /></span>
-                <span>{item.label}</span>
+                <span>{t(item.labelKey)}</span>
               </button>
             );
           })}
@@ -117,7 +119,7 @@ export default function AdminLayout({ children, active }) {
             title="Chuyển sang Bảng làm việc của Người dùng (User)"
           >
             <UserIcon size={14} style={{ flexShrink: 0, color: '#e0f2fe' }} />
-            <span style={{ fontWeight: 600, letterSpacing: '0.1px', whiteSpace: 'nowrap' }}>Xem giao diện User</span>
+            <span style={{ fontWeight: 600, letterSpacing: '0.1px', whiteSpace: 'nowrap' }}>{t('admin.switchUser')}</span>
             <span
               style={{
                 fontSize: '0.62rem',

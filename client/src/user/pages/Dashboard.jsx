@@ -12,6 +12,7 @@ import StatsModal from '../components/StatsModal';
 import ConfirmModal from '../components/ConfirmModal';
 import ProjectsPage from './ProjectsPage';
 import DateInput from '../../components/DateInput';
+import { useTranslation } from '../../config/i18n';
 import {
   ClipboardListIcon,
   ZapIcon,
@@ -112,6 +113,14 @@ function TaskCard({
   const timeRangeStr = task.start_time
     ? `${task.start_time.slice(0, 5)}${task.end_time ? ` – ${task.end_time.slice(0, 5)}` : ''}`
     : null;
+
+  const { t } = useTranslation();
+
+  const statusLabels = {
+    todo: t('sidebar.todo'),
+    in_progress: t('sidebar.inProgress'),
+    done: t('sidebar.done'),
+  };
 
   const dropClass = dropPlacement === 'before' ? 'drop-before' : dropPlacement === 'after' ? 'drop-after' : '';
 
@@ -282,16 +291,17 @@ function TaskCard({
       <div className="task-status-actions" onClick={e => e.stopPropagation()} style={{ paddingLeft: '1.75rem' }}>
         {STATUS_COLS.filter(s => s.key !== task.status).map(s => {
           const ColIcon = s.icon;
+          const targetLabel = statusLabels[s.key] || s.label;
           return (
             <button
               key={s.key}
               className="status-pill-btn"
               onClick={() => onStatusChange(task.id, s.key)}
-              title={`Chuyển sang ${s.label}`}
+              title={`${t('dashboard.moveTo')} ${targetLabel}`}
               style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
             >
               <ColIcon size={11} />
-              <span>Chuyển {s.label}</span>
+              <span>{t('dashboard.moveTo')} {targetLabel}</span>
             </button>
           );
         })}
@@ -301,6 +311,7 @@ function TaskCard({
 }
 
 export default function Dashboard() {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -1051,9 +1062,9 @@ export default function Dashboard() {
               ☰
             </button>
             <div>
-              <h2 className="header-title">Bảng nhiệm vụ</h2>
+              <h2 className="header-title">{t('dashboard.title')}</h2>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                Xin chào, {user?.name || user?.email} 👋
+                {t('dashboard.hello')}, {user?.name || user?.email} 👋
               </p>
             </div>
           </div>
@@ -1063,23 +1074,23 @@ export default function Dashboard() {
             <button
               className="btn btn-ghost btn-sm"
               onClick={() => setShowDateHistoryModal(true)}
-              title="Xem lịch sử nhiệm vụ và công việc theo ngày"
+              title={t('dashboard.dateHistory')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
             >
               <CalendarIcon size={15} />
-              <span>Lịch sử theo ngày</span>
+              <span>{t('dashboard.dateHistory')}</span>
             </button>
 
             <button
               id="add-task-btn"
               className="btn btn-primary"
               onClick={handleAddNew}
-              title="Thêm nhiệm vụ"
-              aria-label="Thêm nhiệm vụ"
+              title={t('dashboard.addTask')}
+              aria-label={t('dashboard.addTask')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
             >
               <PlusIcon size={16} />
-              <span>Thêm nhiệm vụ</span>
+              <span>{t('dashboard.addTask')}</span>
             </button>
             <NotificationCenter />
           </div>
@@ -1106,18 +1117,18 @@ export default function Dashboard() {
               <span style={{ fontWeight: 500 }}>{dailyQuote}</span>
             </div>
             <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-              Kéo thả thẻ nhiệm vụ qua các cột để đổi trạng thái! 🖐️
+              {t('dashboard.dragHint')} 🖐️
             </span>
           </div>
 
           {/* System Statistics Cards */}
           <div className="stats-grid">
             {[
-              { cls: 'total', icon: BarChartIcon, value: stats.total, label: 'Tổng nhiệm vụ', filter: '' },
-              { cls: 'todo', icon: ClipboardListIcon, value: stats.todo, label: 'Cần làm', filter: 'todo' },
-              { cls: 'progress', icon: ZapIcon, value: stats.in_progress, label: 'Đang làm', filter: 'in_progress' },
-              { cls: 'done', icon: CheckCircleIcon, value: stats.done, label: 'Hoàn thành', filter: 'done' },
-              { cls: 'overdue', icon: CalendarIcon, value: stats.overdue, label: 'Quá hạn', filter: '' },
+              { cls: 'total', icon: BarChartIcon, value: stats.total, label: t('dashboard.stat.total'), filter: '' },
+              { cls: 'todo', icon: ClipboardListIcon, value: stats.todo, label: t('sidebar.todo'), filter: 'todo' },
+              { cls: 'progress', icon: ZapIcon, value: stats.in_progress, label: t('sidebar.inProgress'), filter: 'in_progress' },
+              { cls: 'done', icon: CheckCircleIcon, value: stats.done, label: t('sidebar.done'), filter: 'done' },
+              { cls: 'overdue', icon: CalendarIcon, value: stats.overdue, label: t('dashboard.stat.overdue'), filter: '' },
             ].map(s => {
               const StatIcon = s.icon;
               return (
@@ -1150,7 +1161,7 @@ export default function Dashboard() {
             <div className="card" style={{ marginBottom: '1.25rem', padding: '0.85rem 1.25rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
                 <span style={{ fontWeight: 600, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  Tiến độ hoàn thành
+                  {t('dashboard.progress')}
                 </span>
                 <span style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--primary)' }}>
                   {completionPct}% ({stats.done}/{stats.total})
@@ -1192,7 +1203,7 @@ export default function Dashboard() {
                       id="search-tasks"
                       type="text"
                       className="form-input"
-                      placeholder="Tìm kiếm nhiệm vụ..."
+                      placeholder={t('dashboard.searchPlaceholder')}
                       value={search}
                       onChange={e => setSearch(e.target.value)}
                     />
@@ -1207,7 +1218,7 @@ export default function Dashboard() {
                     onChange={e => setFilterEditStatus(e.target.value)}
                     title="Lọc theo lịch sử chỉnh sửa"
                   >
-                    <option value="">Tất cả Task</option>
+                    <option value="">{t('dashboard.allTasks')}</option>
                     <option value="edited">✏️ Đã chỉnh sửa</option>
                     <option value="unedited">📄 Chưa chỉnh sửa</option>
                   </select>
@@ -1219,7 +1230,7 @@ export default function Dashboard() {
                     value={filterPriority}
                     onChange={e => setFilterPriority(e.target.value)}
                   >
-                    <option value="">Tất cả mức ưu tiên</option>
+                    <option value="">{t('dashboard.allPriority')}</option>
                     <option value="low">Thấp</option>
                     <option value="medium">Trung bình</option>
                     <option value="high">Cao</option>
@@ -1235,7 +1246,7 @@ export default function Dashboard() {
                     onChange={e => setFilterStoryPoints(e.target.value)}
                     title="Lọc theo Story Points"
                   >
-                    <option value="">Tất cả Story Points</option>
+                    <option value="">{t('dashboard.allSp')}</option>
                     {[1, 2, 3, 5, 8, 13].map(sp => (
                       <option key={sp} value={sp}>🎯 {sp} SP</option>
                     ))}
@@ -1258,10 +1269,10 @@ export default function Dashboard() {
                     onChange={e => setSortBy(e.target.value)}
                     title="Sắp xếp nhiệm vụ"
                   >
-                    <option value="">Sắp xếp mặc định</option>
-                    <option value="newest">🕒 Mới nhất</option>
-                    <option value="due_date">📅 Hạn chót gần nhất</option>
-                    <option value="priority">🔥 Ưu tiên cao nhất</option>
+                    <option value="">{t('dashboard.sortDefault')}</option>
+                    <option value="newest">🕒 {t('dashboard.sortNewest')}</option>
+                    <option value="due_date">📅 {t('dashboard.sortDue')}</option>
+                    <option value="priority">🔥 {t('dashboard.sortPriority')}</option>
                   </select>
 
                   <button
@@ -1273,9 +1284,9 @@ export default function Dashboard() {
                       opacity: hasActiveFilters ? 1 : 0.55,
                       cursor: hasActiveFilters ? 'pointer' : 'default',
                     }}
-                    title={hasActiveFilters ? 'Xóa toàn bộ bộ lọc đang chọn' : 'Chưa có bộ lọc nào được áp dụng'}
+                    title={hasActiveFilters ? t('dashboard.clearFilters') : undefined}
                   >
-                    ✕ Xóa bộ lọc
+                    ✕ {t('dashboard.clearFilters')}
                   </button>
                 </div>
 
@@ -1362,6 +1373,12 @@ export default function Dashboard() {
                   const ColIcon = col.icon;
                   const colTasks = boardGrid.cols[col.key]?.tasks || [];
                   const isDragOver = dragOverCol === col.key;
+                  const colTitle =
+                    col.key === 'todo'
+                      ? t('sidebar.todo')
+                      : col.key === 'in_progress'
+                        ? t('sidebar.inProgress')
+                        : t('sidebar.done');
                   return (
                     <div
                       key={`hdr-${col.key}`}
@@ -1374,7 +1391,7 @@ export default function Dashboard() {
                         <span className="kanban-col-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
                           <ColIcon size={16} />
                         </span>
-                        <span>{col.label}</span>
+                        <span>{colTitle}</span>
                       </div>
                       <span className="kanban-count">{colTasks.length}</span>
                     </div>
@@ -1529,11 +1546,12 @@ export default function Dashboard() {
                         <button
                           className="quick-add-btn"
                           onClick={() => {
+                            setQuickAddCell(null);
                             setQuickAddCol(col.key);
                             setQuickAddTitle('');
                           }}
                         >
-                          ＋ Thêm nhanh...
+                          {t('dashboard.quickAdd')}
                         </button>
                       )}
                     </div>

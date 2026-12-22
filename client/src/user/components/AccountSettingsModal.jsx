@@ -5,6 +5,8 @@ import api from '../services/api';
 import ConfirmModal from './ConfirmModal';
 import ModalOverlay from '../../components/ModalOverlay';
 import OtpInput from '../../components/OtpInput';
+import LanguageSelector from '../../components/LanguageSelector';
+import { useTranslation } from '../../config/i18n';
 import {
   EyeIcon,
   EyeOffIcon,
@@ -45,6 +47,7 @@ const PRESET_AVATARS = [
 ];
 
 export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState('profile'); // profile | security | appearance | stats
   const [loading, setLoading] = useState(false);
   const [statsLoading, setStatsLoading] = useState(false);
@@ -477,10 +480,10 @@ export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
             </div>
             <div>
               <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                Cài đặt tài khoản & Hồ sơ
+                {t('settings.title')}
               </h2>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0, marginTop: 2 }}>
-                Quản lý ảnh đại diện, bảo mật mật khẩu, thống kê và tùy chọn hệ thống
+                {t('settings.subtitle')}
               </p>
             </div>
           </div>
@@ -510,10 +513,10 @@ export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
             }}
           >
             {[
-              { id: 'profile', icon: UserIcon, label: 'Hồ sơ cá nhân' },
-              { id: 'security', icon: LockIcon, label: 'Bảo mật & Mật khẩu' },
-              { id: 'appearance', icon: PaletteIcon, label: 'Giao diện & Tùy chọn' },
-              { id: 'stats', icon: BarChartIcon, label: 'Thống kê tài khoản' },
+              { id: 'profile', icon: UserIcon, label: t('settings.tab.profile') },
+              { id: 'security', icon: LockIcon, label: t('settings.tab.security') },
+              { id: 'appearance', icon: PaletteIcon, label: t('settings.tab.appearance') },
+              { id: 'stats', icon: BarChartIcon, label: t('settings.tab.stats') },
             ].map(tab => {
               const TabIcon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -1204,20 +1207,20 @@ export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
             {activeTab === 'appearance' && (
               <div>
                 <h3 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '0.35rem' }}>
-                  Giao diện & Tùy chọn hệ thống
+                  {t('settings.appearance.title')}
                 </h3>
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '1.5rem' }}>
-                  Tùy biến chế độ sáng/tối, ngôn ngữ và các cảnh báo thông báo phù hợp với bạn.
+                  {t('settings.appearance.desc')}
                 </p>
 
                 {/* Theme Selector Cards */}
                 <div style={{ marginBottom: '2rem' }}>
-                  <label className="form-label" style={{ marginBottom: '0.75rem' }}>Chủ đề giao diện</label>
+                  <label className="form-label" style={{ marginBottom: '0.75rem' }}>{t('settings.theme.label')}</label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem' }}>
                     {[
-                      { id: 'light', icon: SunIcon, label: 'Chế độ Sáng', desc: 'Màu sáng thanh thoát, tập trung' },
-                      { id: 'dark', icon: MoonIcon, label: 'Chế độ Tối', desc: 'Dịu mắt khi làm việc ban đêm' },
-                      { id: 'system', icon: LaptopIcon, label: 'Theo hệ thống', desc: 'Tự động đồng bộ với thiết bị' },
+                      { id: 'light', icon: SunIcon, label: t('settings.theme.light'), desc: t('settings.theme.lightDesc') },
+                      { id: 'dark', icon: MoonIcon, label: t('settings.theme.dark'), desc: t('settings.theme.darkDesc') },
+                      { id: 'system', icon: LaptopIcon, label: t('settings.theme.system'), desc: t('settings.theme.systemDesc') },
                     ].map(t => {
                       const ThemeIcon = t.icon;
                       const isSelected = theme === t.id;
@@ -1252,9 +1255,12 @@ export default function AccountSettingsModal({ user, onUpdateUser, onClose }) {
                   </div>
                 </div>
 
+                {/* Language Selector */}
+                <LanguageSelector />
+
                 {/* Notifications Toggles */}
                 <div>
-                  <label className="form-label" style={{ marginBottom: '0.75rem' }}>Cài đặt thông báo & Nhắc nhở</label>
+                  <label className="form-label" style={{ marginBottom: '0.75rem' }}>{t('settings.notifications.label')}</label>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                     {[
                       {

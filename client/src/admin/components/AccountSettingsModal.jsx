@@ -5,6 +5,8 @@ import api from '../services/api';
 import ConfirmModal from './ConfirmModal';
 import ModalOverlay from '../../components/ModalOverlay';
 import OtpInput from '../../components/OtpInput';
+import LanguageSelector from '../../components/LanguageSelector';
+import { useTranslation } from '../../config/i18n';
 import {
   EyeIcon,
   EyeOffIcon,
@@ -42,6 +44,7 @@ const PRESET_AVATARS = [
 ];
 
 export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState('profile'); // profile | security | appearance | stats
   const [loading, setLoading] = useState(false);
   const [statsLoading, setStatsLoading] = useState(false);
@@ -516,10 +519,10 @@ export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) 
             }}
           >
             {[
-              { id: 'profile', icon: UserIcon, label: 'Hồ sơ Quản trị' },
-              { id: 'security', icon: LockIcon, label: 'Mật khẩu & Bảo mật' },
-              { id: 'appearance', icon: PaletteIcon, label: 'Giao diện & Tùy chọn' },
-              { id: 'stats', icon: BarChartIcon, label: 'Tổng quan Hệ thống' },
+              { id: 'profile', icon: UserIcon, label: t('settings.tab.profile') },
+              { id: 'security', icon: LockIcon, label: t('settings.tab.security') },
+              { id: 'appearance', icon: PaletteIcon, label: t('settings.tab.appearance') },
+              { id: 'stats', icon: BarChartIcon, label: t('settings.tab.stats') },
             ].map(tab => {
               const TabIcon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -1200,27 +1203,27 @@ export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) 
             {activeTab === 'appearance' && (
               <div>
                 <h3 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '0.35rem' }}>
-                  Giao diện Bảng điều khiển Admin
+                  {t('settings.admin.appearanceTitle')}
                 </h3>
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '1.5rem' }}>
-                  Tùy chỉnh chế độ hiển thị và âm thanh thông báo của bảng điều trị.
+                  {t('settings.admin.appearanceDesc')}
                 </p>
 
                 {/* Theme Selector Cards */}
                 <div style={{ marginBottom: '2rem' }}>
-                  <label className="form-label" style={{ marginBottom: '0.75rem' }}>Chủ đề giao diện Bảng quản trị</label>
+                  <label className="form-label" style={{ marginBottom: '0.75rem' }}>{t('settings.theme.label')}</label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem' }}>
                     {[
-                      { id: 'light', icon: SunIcon, label: 'Chế độ Sáng', desc: 'Sáng sủa, rõ ràng các chỉ số' },
-                      { id: 'dark', icon: MoonIcon, label: 'Chế độ Tối', desc: 'Dịu mắt, phong cách hiện đại' },
-                      { id: 'system', icon: LaptopIcon, label: 'Theo hệ thống', desc: 'Tự động theo giao diện máy' },
-                    ].map(t => {
-                      const ThemeIcon = t.icon;
-                      const isSelected = theme === t.id;
+                      { id: 'light', icon: SunIcon, label: t('settings.theme.light'), desc: t('settings.theme.lightDesc') },
+                      { id: 'dark', icon: MoonIcon, label: t('settings.theme.dark'), desc: t('settings.theme.darkDesc') },
+                      { id: 'system', icon: LaptopIcon, label: t('settings.theme.system'), desc: t('settings.theme.systemDesc') },
+                    ].map(tItem => {
+                      const ThemeIcon = tItem.icon;
+                      const isSelected = theme === tItem.id;
                       return (
                         <div
-                          key={t.id}
-                          onClick={() => handleThemeChange(t.id)}
+                          key={tItem.id}
+                          onClick={() => handleThemeChange(tItem.id)}
                           style={{
                             border: isSelected ? '2px solid var(--primary)' : '1px solid var(--border)',
                             borderRadius: 12,
@@ -1237,16 +1240,19 @@ export default function AccountSettingsModal({ admin, onUpdateAdmin, onClose }) 
                             <ThemeIcon size={24} />
                           </div>
                           <div style={{ fontWeight: 600, fontSize: '0.86rem', color: isSelected ? 'var(--primary)' : 'var(--text-primary)' }}>
-                            {t.label}
+                            {tItem.label}
                           </div>
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                            {t.desc}
+                            {tItem.desc}
                           </div>
                         </div>
                       );
                     })}
                   </div>
                 </div>
+
+                {/* Language Selector */}
+                <LanguageSelector />
 
                 {/* Notifications Toggles */}
                 <div>

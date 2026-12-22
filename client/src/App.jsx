@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import GlobalTranslator from './components/GlobalTranslator';
 
 const UserApp = lazy(() => import('./user/UserApp'));
 const AdminApp = lazy(() => import('./admin/AdminApp'));
@@ -99,6 +100,7 @@ function AppFallback() {
 export default function App() {
   return (
     <AppErrorBoundary>
+      <GlobalTranslator />
       <BrowserRouter>
         <Suspense fallback={<AppFallback />}>
           <Routes>

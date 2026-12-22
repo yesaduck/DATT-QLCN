@@ -5,6 +5,7 @@ import { projectService } from '../services/projectService';
 import toast from 'react-hot-toast';
 import ModalOverlay from '../../components/ModalOverlay';
 import NotificationCenter from '../components/NotificationCenter';
+import { useTranslation } from '../../config/i18n';
 import {
   FolderKanbanIcon,
   PlusIcon,
@@ -211,6 +212,7 @@ function CreateProjectModal({ onClose, onCreated }) {
 
 export default function ProjectsPage({ onSelectProject }) {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -241,15 +243,15 @@ export default function ProjectsPage({ onSelectProject }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: 4 }}>
             <h1 className="projects-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
               <FolderKanbanIcon size={24} style={{ color: 'var(--primary)' }} />
-              <span>Projects (Dự án)</span>
+              <span>{t('projects.title')}</span>
             </h1>
           </div>
-          <p className="projects-subtitle">Quản lý không gian làm việc và dự án nhóm của bạn</p>
+          <p className="projects-subtitle">{t('projects.subtitle')}</p>
         </div>
         <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <input
             className="form-input"
-            placeholder="Tìm project..."
+            placeholder={t('projects.searchPlaceholder')}
             value={search}
             onChange={e => setSearch(e.target.value)}
             style={{ width: 200 }}
@@ -260,7 +262,7 @@ export default function ProjectsPage({ onSelectProject }) {
             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
           >
             <PlusIcon size={16} />
-            <span>Tạo Project</span>
+            <span>{t('projects.create')}</span>
           </button>
           <NotificationCenter />
         </div>
@@ -270,19 +272,19 @@ export default function ProjectsPage({ onSelectProject }) {
       <div className="projects-stats-row">
         <div className="projects-stat-card">
           <div className="stat-number">{projects.length}</div>
-          <div className="stat-label">Tổng Projects</div>
+          <div className="stat-label">{t('projects.total')}</div>
         </div>
         <div className="projects-stat-card">
           <div className="stat-number">{projects.filter(p => p.status === 'active').length}</div>
-          <div className="stat-label">Đang hoạt động</div>
+          <div className="stat-label">{t('projects.active')}</div>
         </div>
         <div className="projects-stat-card">
           <div className="stat-number">{projects.reduce((s, p) => s + (p.taskCount || 0), 0)}</div>
-          <div className="stat-label">Tổng Tasks</div>
+          <div className="stat-label">{t('projects.totalTasks')}</div>
         </div>
         <div className="projects-stat-card">
           <div className="stat-number">{projects.reduce((s, p) => s + (p.doneCount || 0), 0)}</div>
-          <div className="stat-label">Tasks hoàn thành</div>
+          <div className="stat-label">{t('projects.doneTasks')}</div>
         </div>
       </div>
 

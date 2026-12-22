@@ -11,6 +11,7 @@ import TaskDateHistoryModal from '../components/TaskDateHistoryModal';
 import NotificationCenter from '../components/NotificationCenter';
 import ModalOverlay from '../../components/ModalOverlay';
 import DateInput from '../../components/DateInput';
+import { useTranslation } from '../../config/i18n';
 
 const STATUS_COLUMNS = [
   { key: 'todo', label: 'To Do', color: '#64748b', icon: '📋' },
@@ -4077,6 +4078,7 @@ function CreateTaskModal({ project, projectMembers, sprints, onSprintCreated, on
 
 // ── Main: Project Detail Page ──────────────────────────────────
 export default function ProjectDetailPage({ project: initialProject, onBack }) {
+  const { t } = useTranslation();
   const { user: currentUser } = useAuth();
   const [project, setProject] = useState(initialProject);
   const [tasks, setTasks] = useState([]);
@@ -4124,11 +4126,11 @@ export default function ProjectDetailPage({ project: initialProject, onBack }) {
   };
 
   const VIEWS = [
-    { key: 'board', label: '🗂️ Board' },
-    { key: 'backlog', label: '📦 Backlog' },
-    { key: 'burndown', label: '📉 Burndown' },
-    { key: 'members', label: '👥 Thành viên' },
-    { key: 'activity', label: '📜 Nhật ký hoạt động' },
+    { key: 'board', label: t('project.tab.board') },
+    { key: 'backlog', label: t('project.tab.backlog') },
+    { key: 'burndown', label: t('project.tab.burndown') },
+    { key: 'members', label: t('project.tab.members') },
+    { key: 'activity', label: t('project.tab.activity') },
   ];
 
   if (!project) return null;
@@ -4167,9 +4169,9 @@ export default function ProjectDetailPage({ project: initialProject, onBack }) {
           <button
             className="btn btn-ghost btn-sm"
             onClick={() => setShowDateHistoryModal(true)}
-            title="Xem lịch sử và công việc theo ngày của dự án"
+            title={t('dashboard.dateHistory')}
           >
-            📅 Lịch sử theo ngày
+            📅 {t('dashboard.dateHistory')}
           </button>
 
           {canEdit && (activeView === 'board' || activeView === 'backlog') && (

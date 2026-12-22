@@ -2,6 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.jsx';
+import { getLanguage } from './config/i18n';
+
+document.documentElement.setAttribute('lang', getLanguage());
 
 const savedTheme = localStorage.getItem('theme') || 'light';
 if (savedTheme === 'dark') {

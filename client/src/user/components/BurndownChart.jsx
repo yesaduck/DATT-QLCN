@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useTranslation } from '../../config/i18n';
 
 /**
  * Helper to format date YYYY-MM-DD
@@ -25,6 +26,7 @@ const formatDisplayDate = (dateStr) => {
 };
 
 export default function BurndownChart({ project, tasks = [], sprints = [], onSelectTask }) {
+  const { t } = useTranslation();
   const [selectedSprintId, setSelectedSprintId] = useState('all');
   const [metricUnit, setMetricUnit] = useState('tasks'); // 'tasks' | 'points'
   const [activeTab, setActiveTab] = useState('chart'); // 'chart' | 'table' | 'breakdown'
@@ -321,17 +323,17 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
       <div className="burndown-header">
         <div>
           <h2 className="burndown-title">
-            📉 Burndown Chart (Biểu đồ Đốt việc)
+            {t('chart.title')}
           </h2>
           <p className="burndown-subtitle">
-            Theo dõi khối lượng công việc còn lại và đo lường tốc độ hoàn thành so với kế hoạch dự án.
+            {t('chart.subtitle')}
           </p>
         </div>
 
         <div className="burndown-controls">
           {/* Sprint Selector */}
           <div className="burndown-control-group">
-            <span className="control-label">Phạm vi:</span>
+            <span className="control-label">{t('chart.scope')}</span>
             <select
               className="form-input burndown-select"
               value={selectedSprintId}
@@ -371,19 +373,19 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
               className={`tab-btn ${activeTab === 'chart' ? 'active' : ''}`}
               onClick={() => setActiveTab('chart')}
             >
-              📈 Biểu đồ
+              {t('chart.tab.chart')}
             </button>
             <button
               className={`tab-btn ${activeTab === 'table' ? 'active' : ''}`}
               onClick={() => setActiveTab('table')}
             >
-              📅 Theo ngày
+              {t('chart.tab.table')}
             </button>
             <button
               className={`tab-btn ${activeTab === 'breakdown' ? 'active' : ''}`}
               onClick={() => setActiveTab('breakdown')}
             >
-              📋 Danh sách
+              {t('chart.tab.list')}
             </button>
           </div>
         </div>
@@ -398,7 +400,7 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
           <div>
             <div className="stat-label">Tổng khối lượng</div>
             <div className="stat-value">{stats.totalVal} <span className="stat-unit">{unitLabel}</span></div>
-            <div className="stat-hint">{stats.totalTasks} tasks tổng cộng</div>
+            <div className="stat-hint">{`${stats.totalTasks} tasks tổng cộng`}</div>
           </div>
         </div>
 
@@ -412,7 +414,7 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
               {stats.doneVal} <span className="stat-unit">{unitLabel}</span>
             </div>
             <div className="stat-hint">
-              {stats.completionPct}% tiến độ ({stats.completedTasks}/{stats.totalTasks} tasks)
+              {`${stats.completionPct}% tiến độ (${stats.completedTasks}/${stats.totalTasks} tasks)`}
             </div>
           </div>
         </div>
@@ -427,7 +429,7 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
               {stats.remainingVal} <span className="stat-unit">{unitLabel}</span>
             </div>
             <div className="stat-hint">
-              {stats.todoTasks} Cần làm · {stats.inProgressTasks} Đang làm
+              {`${stats.todoTasks} Cần làm · ${stats.inProgressTasks} Đang làm`}
             </div>
           </div>
         </div>
@@ -467,11 +469,11 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
           />
         </div>
         <div className="burndown-progress-labels">
-          <span>Khởi đầu ({formatDisplayDate(startDate)})</span>
+          <span>{`Khởi đầu (${formatDisplayDate(startDate)})`}</span>
           <span style={{ fontWeight: 700, color: 'var(--primary)' }}>
-            Hoàn thành: {stats.completionPct}%
+            {`Hoàn thành: ${stats.completionPct}%`}
           </span>
-          <span>Hạn đích ({formatDisplayDate(endDate)})</span>
+          <span>{`Hạn đích (${formatDisplayDate(endDate)})`}</span>
         </div>
       </div>
 
@@ -523,21 +525,21 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                   className={`toggle-btn ${chartType === 'line' ? 'active' : ''}`}
                   onClick={() => setChartType('line')}
                 >
-                  📉 Đường
+                  {t('chart.mode.line')}
                 </button>
                 <button
                   type="button"
                   className={`toggle-btn ${chartType === 'bar' ? 'active' : ''}`}
                   onClick={() => setChartType('bar')}
                 >
-                  📊 Cột
+                  {t('chart.mode.bar')}
                 </button>
                 <button
                   type="button"
                   className={`toggle-btn ${chartType === 'pie' ? 'active' : ''}`}
                   onClick={() => setChartType('pie')}
                 >
-                  🍩 Tròn
+                  {t('chart.mode.pie')}
                 </button>
               </div>
             </div>
