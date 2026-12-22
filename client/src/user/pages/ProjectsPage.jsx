@@ -219,7 +219,7 @@ export default function ProjectsPage({ onSelectProject }) {
   const loadProjects = useCallback(async () => {
     try {
       const { data } = await projectService.list();
-      setProjects(data.data.projects);
+      setProjects(Array.isArray(data?.data?.projects) ? data.data.projects : []);
     } catch {
       toast.error('Không thể tải danh sách project');
     } finally {
@@ -230,7 +230,7 @@ export default function ProjectsPage({ onSelectProject }) {
   useEffect(() => { loadProjects(); }, [loadProjects]);
 
   const filtered = projects.filter(p =>
-    p.name.toLowerCase().includes(search.toLowerCase())
+    (p.name || '').toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -247,15 +247,6 @@ export default function ProjectsPage({ onSelectProject }) {
           <p className="projects-subtitle">Quản lý không gian làm việc và dự án nhóm của bạn</p>
         </div>
         <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <button
-            className="btn btn-secondary"
-            onClick={() => navigate('/dashboard')}
-            title="Quay về bảng Kanban nhiệm vụ cá nhân"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
-          >
-            <HomeIcon size={16} />
-            <span>Về Bảng nhiệm vụ</span>
-          </button>
           <input
             className="form-input"
             placeholder="Tìm project..."
@@ -328,7 +319,16 @@ export default function ProjectsPage({ onSelectProject }) {
               <button
                 className="btn btn-secondary"
                 onClick={() => navigate('/dashboard')}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.6rem 1.2rem', borderColor: 'var(--primary)', color: 'var(--primary)', fontWeight: 600 }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  padding: '0.6rem 1.2rem',
+                  background: 'var(--bg-card)',
+                  borderColor: 'rgba(81, 69, 229, 0.35)',
+                  color: 'var(--primary)',
+                  fontWeight: 600,
+                }}
               >
                 <HomeIcon size={16} />
                 <span>Quay lại Bảng nhiệm vụ cá nhân</span>

@@ -3,6 +3,7 @@ import api from '../services/api';
 import toast from 'react-hot-toast';
 import ConfirmModal from '../components/ConfirmModal';
 import ModalOverlay from '../../components/ModalOverlay';
+import DateInput from '../../components/DateInput';
 
 const STATUS_MAP = {
   todo: '📋 Cần làm',
@@ -755,11 +756,10 @@ export default function TasksPage() {
 
                 <div className="form-group">
                   <label className="form-label">Hạn hoàn thành</label>
-                  <input
-                    type="date"
-                    className="form-input"
+                  <DateInput
                     value={editForm.due_date}
                     onChange={e => setEditForm({ ...editForm, due_date: e.target.value })}
+                    pickerTitle="Chọn hạn hoàn thành"
                   />
                 </div>
               </div>

@@ -11,6 +11,7 @@ import TaskDateHistoryModal from '../components/TaskDateHistoryModal';
 import StatsModal from '../components/StatsModal';
 import ConfirmModal from '../components/ConfirmModal';
 import ProjectsPage from './ProjectsPage';
+import DateInput from '../../components/DateInput';
 import {
   ClipboardListIcon,
   ZapIcon,
@@ -323,16 +324,50 @@ export default function Dashboard() {
   const [filterDate, setFilterDate] = useState('');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [sortBy, setSortBy] = useState('custom'); // 'custom' | 'newest' | 'due_date' | 'priority' | 'alphabet'
+  const [sortBy, setSortBy] = useState(''); // '' (mặc định) | 'newest' | 'due_date' | 'priority'
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Drag and Drop state
   const [draggingTaskId, setDraggingTaskId] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
   const [dragOverTarget, setDragOverTarget] = useState(null); // { taskId, placement: 'before' | 'after' }
+  const [dragOverCell, setDragOverCell] = useState(null); // { colKey, rowIdx }
+
+  // Persistent per-cell row slots so moving/clearing a task keeps its empty cell in place
+  const boardSlotStorageKey = `taskflow_board_slots_${user?.id || 'guest'}`;
+  const [boardRowSlots, setBoardRowSlots] = useState(() => {
+    try {
+      const raw = localStorage.getItem(`taskflow_board_slots_${user?.id || 'guest'}`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(boardSlotStorageKey);
+      setBoardRowSlots(raw ? JSON.parse(raw) : {});
+    } catch {
+      setBoardRowSlots({});
+    }
+  }, [boardSlotStorageKey]);
+
+  const updateBoardRowSlots = useCallback((updater) => {
+    setBoardRowSlots((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      try {
+        localStorage.setItem(boardSlotStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage quota issues
+      }
+      return next;
+    });
+  }, [boardSlotStorageKey]);
 
   // Quick Inline Add state
   const [quickAddCol, setQuickAddCol] = useState(null);
+  const [quickAddCell, setQuickAddCell] = useState(null); // { colKey, rowIdx }
   const [quickAddTitle, setQuickAddTitle] = useState('');
   const [quickAddLoading, setQuickAddLoading] = useState(false);
   const [taskToDelete, setTaskToDelete] = useState(null);
@@ -430,28 +465,20 @@ export default function Dashboard() {
 
   const handleConfirmDelete = async () => {
     if (!taskToDelete) return;
+    const deletedId = String(taskToDelete.id);
     try {
       await api.delete(`/tasks/${taskToDelete.id}`);
+      updateBoardRowSlots((prev) => {
+        if (!(deletedId in prev)) return prev;
+        const next = { ...prev };
+        delete next[deletedId];
+        return next;
+      });
       toast.success('Đã xóa nhiệm vụ');
       setTaskToDelete(null);
       fetchAll();
     } catch {
       toast.error('Xóa thất bại');
-    }
-  };
-
-  const handleStatusChange = async (id, status) => {
-    try {
-      await api.patch(`/tasks/${id}/status`, { status });
-      if (status === 'done') {
-        triggerCelebration();
-        toast.success('Xuất sắc! Đã hoàn thành nhiệm vụ 🎉');
-      } else {
-        toast.success('Đã cập nhật trạng thái');
-      }
-      fetchAll();
-    } catch {
-      toast.error('Cập nhật thất bại');
     }
   };
 
@@ -461,6 +488,7 @@ export default function Dashboard() {
       setDraggingTaskId(null);
       setDragOverCol(null);
       setDragOverTarget(null);
+      setDragOverCell(null);
     };
     window.addEventListener('dragend', clearDragState);
     window.addEventListener('drop', clearDragState);
@@ -472,7 +500,7 @@ export default function Dashboard() {
     };
   }, []);
 
-  // Drag and drop handlers (kéo thả lên/xuống trong cùng cột hoặc sang cột khác)
+  // Drag and drop handlers
   const handleDragStart = (e, taskId) => {
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', String(taskId));
@@ -483,18 +511,19 @@ export default function Dashboard() {
     setDraggingTaskId(null);
     setDragOverCol(null);
     setDragOverTarget(null);
+    setDragOverCell(null);
   };
 
-  // Tính toán vị trí chèn chính xác theo tọa độ chuột (hoạt động cả trên thẻ lẫn khe giữa các thẻ)
-  const findDropSlot = (containerEl, clientY, targetStatus, draggedId) => {
+  // Tính toán vị trí chèn cho chế độ lọc 1 cột (filterStatus)
+  const findDropSlot = (boardEl, clientY, targetStatus, draggedId) => {
     const colOrder = sortedTasks.filter((t) => t.status === targetStatus);
     const otherTasks = colOrder.filter((t) => t.id !== draggedId);
     if (otherTasks.length === 0) {
       return { targetTaskId: null, placement: 'after', isNoOp: draggedId != null && colOrder.some((t) => t.id === draggedId) };
     }
 
-    const cardEls = containerEl
-      ? Array.from(containerEl.querySelectorAll('[data-task-id]')).filter(
+    const cardEls = boardEl
+      ? Array.from(boardEl.querySelectorAll(`[data-col-status="${targetStatus}"] [data-task-id]`)).filter(
           (el) => Number(el.dataset.taskId) !== draggedId
         )
       : [];
@@ -521,7 +550,6 @@ export default function Dashboard() {
       placement = 'after';
     }
 
-    // Kiểm tra xem thả tại vị trí này có giữ nguyên thứ tự cũ không
     let isNoOp = false;
     const draggedTask = tasks.find((t) => t.id === draggedId);
     if (draggedTask && draggedTask.status === targetStatus) {
@@ -545,11 +573,23 @@ export default function Dashboard() {
       setDragOverCol(colKey);
     }
 
-    const slot = findDropSlot(e.currentTarget, e.clientY, colKey, draggingTaskId);
+    const boardEl = e.currentTarget.closest('[data-kanban-board]') || e.currentTarget;
+    const slot = findDropSlot(boardEl, e.clientY, colKey, draggingTaskId);
     if (slot.isNoOp || slot.targetTaskId == null) {
       if (dragOverTarget) setDragOverTarget(null);
     } else if (dragOverTarget?.taskId !== slot.targetTaskId || dragOverTarget?.placement !== slot.placement) {
       setDragOverTarget({ taskId: slot.targetTaskId, placement: slot.placement });
+    }
+  };
+
+  const handleCellDragOver = (e, colKey, rowIdx) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverCol !== colKey) setDragOverCol(colKey);
+    if (dragOverTarget) setDragOverTarget(null);
+    if (dragOverCell?.colKey !== colKey || dragOverCell?.rowIdx !== rowIdx) {
+      setDragOverCell({ colKey, rowIdx });
     }
   };
 
@@ -580,8 +620,7 @@ export default function Dashboard() {
       return;
     }
 
-    // Optimistic UI update
-    setSortBy('custom');
+    setSortBy('');
     setTasks((prev) =>
       prev.map((t) =>
         posMap.has(t.id) ? { ...t, status: targetStatus, position: posMap.get(t.id) } : t
@@ -610,8 +649,8 @@ export default function Dashboard() {
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
 
-    const containerEl = e.currentTarget.closest('[data-drop-container]') || e.currentTarget.parentElement;
-    const slot = findDropSlot(containerEl, e.clientY, targetTask.status, draggingTaskId);
+    const boardEl = e.currentTarget.closest('[data-kanban-board]') || e.currentTarget.parentElement;
+    const slot = findDropSlot(boardEl, e.clientY, targetTask.status, draggingTaskId);
 
     if (dragOverCol !== targetTask.status) {
       setDragOverCol(targetTask.status);
@@ -642,11 +681,12 @@ export default function Dashboard() {
     e.stopPropagation();
 
     const taskId = parseInt(e.dataTransfer.getData('text/plain'), 10);
-    const containerEl = e.currentTarget.closest('[data-drop-container]') || e.currentTarget.parentElement;
-    const slot = resolveDropSlot(containerEl, e.clientY, targetTask.status, taskId || draggingTaskId);
+    const boardEl = e.currentTarget.closest('[data-kanban-board]') || e.currentTarget.parentElement;
+    const slot = resolveDropSlot(boardEl, e.clientY, targetTask.status, taskId || draggingTaskId);
 
     setDragOverCol(null);
     setDragOverTarget(null);
+    setDragOverCell(null);
     setDraggingTaskId(null);
 
     if (!taskId || slot.isNoOp) return;
@@ -659,10 +699,12 @@ export default function Dashboard() {
     const taskIdStr = e.dataTransfer.getData('text/plain');
     const taskId = parseInt(taskIdStr, 10);
 
-    const slot = resolveDropSlot(e.currentTarget, e.clientY, targetStatus, taskId || draggingTaskId);
+    const boardEl = e.currentTarget.closest('[data-kanban-board]') || e.currentTarget;
+    const slot = resolveDropSlot(boardEl, e.clientY, targetStatus, taskId || draggingTaskId);
 
     setDragOverCol(null);
     setDragOverTarget(null);
+    setDragOverCell(null);
     setDraggingTaskId(null);
 
     if (!taskId || slot.isNoOp) return;
@@ -670,25 +712,36 @@ export default function Dashboard() {
     await reorderAndPersist(taskId, targetStatus, slot.targetTaskId, slot.placement);
   };
 
-  // Quick inline add
-  const handleQuickAdd = async (e, status) => {
+  // Quick inline add (tạo từ footer cột hoặc trực tiếp ngay tại ô trống)
+  const handleQuickAdd = async (e, status, targetRowIdx = null) => {
     e.preventDefault();
     if (!quickAddTitle.trim()) {
       setQuickAddCol(null);
+      setQuickAddCell(null);
       return;
     }
 
     setQuickAddLoading(true);
     try {
-      await api.post('/tasks', {
+      const { data: resBody } = await api.post('/tasks', {
         title: quickAddTitle.trim(),
         status,
         priority: 'medium',
         category_id: filterCategory ? parseInt(filterCategory) : null,
       });
+      const created = resBody?.data?.task;
+      if (created?.id && targetRowIdx != null) {
+        const nextSlots = { ...boardRowSlots };
+        for (const [id, r] of boardGrid.taskRowMap.entries()) {
+          nextSlots[String(id)] = r;
+        }
+        nextSlots[String(created.id)] = targetRowIdx;
+        updateBoardRowSlots(nextSlots);
+      }
       toast.success('Đã thêm nhanh nhiệm vụ ⚡');
       setQuickAddTitle('');
       setQuickAddCol(null);
+      setQuickAddCell(null);
       fetchAll();
     } catch {
       toast.error('Thêm nhanh thất bại');
@@ -731,13 +784,10 @@ export default function Dashboard() {
       const order = { urgent: 4, high: 3, medium: 2, low: 1 };
       return list.sort((a, b) => (order[b.priority] || 0) - (order[a.priority] || 0));
     }
-    if (sortBy === 'alphabet') {
-      return list.sort((a, b) => a.title.localeCompare(b.title));
-    }
     if (sortBy === 'newest') {
       return list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     }
-    // custom drag-and-drop order (tie-break newest first)
+    // Thứ tự mặc định (theo vị trí ô hiện tại, mới nhất lên trước nếu trùng)
     return list.sort((a, b) => {
       const posDiff = (a.position ?? 0) - (b.position ?? 0);
       if (posDiff !== 0) return posDiff;
@@ -746,8 +796,179 @@ export default function Dashboard() {
   }, [tasks, sortBy]);
 
   const activeCategoryObj = categories.find(c => c.id === filterCategory);
-  const tasksByStatus = (status) => sortedTasks.filter(t => t.status === status);
   const completionPct = stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : 0;
+
+  // Build grid slots per column so moved tasks leave their old cell empty instead of collapsing upward
+  const boardGrid = useMemo(() => {
+    const cols = {};
+    const taskRowMap = new Map();
+    let maxRowUsed = -1;
+
+    for (const col of STATUS_COLS) {
+      const colTasks = sortedTasks.filter((t) => t.status === col.key);
+      const slotMap = new Map();
+
+      if (!sortBy) {
+        const unplaced = [];
+        for (const t of colTasks) {
+          const savedRow = boardRowSlots[String(t.id)];
+          if (Number.isInteger(savedRow) && savedRow >= 0 && !slotMap.has(savedRow)) {
+            slotMap.set(savedRow, t);
+            taskRowMap.set(t.id, savedRow);
+            if (savedRow > maxRowUsed) maxRowUsed = savedRow;
+          } else {
+            unplaced.push(t);
+          }
+        }
+        for (const t of unplaced) {
+          let r = 0;
+          while (slotMap.has(r)) r++;
+          slotMap.set(r, t);
+          taskRowMap.set(t.id, r);
+          if (r > maxRowUsed) maxRowUsed = r;
+        }
+      } else {
+        colTasks.forEach((t, idx) => {
+          slotMap.set(idx, t);
+          taskRowMap.set(t.id, idx);
+          if (idx > maxRowUsed) maxRowUsed = idx;
+        });
+      }
+
+      cols[col.key] = { slotMap, tasks: colTasks };
+    }
+
+    return {
+      cols,
+      taskRowMap,
+      maxRows: Math.max(4, maxRowUsed + 2),
+    };
+  }, [sortedTasks, sortBy, boardRowSlots]);
+
+  const moveTaskToCell = async (draggedId, targetStatus, targetRowIdx = null) => {
+    const draggedTask = tasks.find((t) => t.id === draggedId);
+    if (!draggedTask) return;
+
+    const sourceStatus = draggedTask.status;
+    const sourceRow = boardGrid.taskRowMap.get(draggedId) ?? 0;
+    const targetSlotMap = boardGrid.cols[targetStatus]?.slotMap || new Map();
+
+    // Lock current row positions for every task so old cells stay empty when a task leaves
+    const nextSlots = { ...boardRowSlots };
+    for (const [id, r] of boardGrid.taskRowMap.entries()) {
+      nextSlots[String(id)] = r;
+    }
+
+    let resolvedTargetRow = targetRowIdx;
+    if (resolvedTargetRow == null || resolvedTargetRow < 0) {
+      let r = 0;
+      while (targetSlotMap.has(r) && targetSlotMap.get(r).id !== draggedId) r++;
+      resolvedTargetRow = r;
+    }
+
+    const occupant = targetSlotMap.get(resolvedTargetRow);
+    if (occupant && occupant.id === draggedId && sourceStatus === targetStatus) {
+      return;
+    }
+
+    if (occupant && occupant.id !== draggedId) {
+      if (sourceStatus === targetStatus) {
+        nextSlots[String(draggedId)] = resolvedTargetRow;
+        nextSlots[String(occupant.id)] = sourceRow;
+      } else {
+        nextSlots[String(draggedId)] = resolvedTargetRow;
+        let curTask = occupant;
+        let nextR = resolvedTargetRow + 1;
+        while (curTask) {
+          const existing = targetSlotMap.get(nextR);
+          nextSlots[String(curTask.id)] = nextR;
+          curTask = existing && existing.id !== curTask.id ? existing : null;
+          nextR++;
+        }
+      }
+    } else {
+      nextSlots[String(draggedId)] = resolvedTargetRow;
+    }
+
+    const statusChanged = sourceStatus !== targetStatus;
+    const targetColEntries = tasks
+      .filter((t) => t.id === draggedId || t.status === targetStatus)
+      .map((t) => ({ id: t.id, row: nextSlots[String(t.id)] ?? 0 }))
+      .sort((a, b) => a.row - b.row);
+    const orderedIds = targetColEntries.map((item) => item.id);
+    const posMap = new Map(orderedIds.map((id, idx) => [id, idx]));
+
+    setSortBy('');
+    updateBoardRowSlots(nextSlots);
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.id === draggedId) {
+          return { ...t, status: targetStatus, position: posMap.get(t.id) ?? t.position };
+        }
+        return posMap.has(t.id) ? { ...t, position: posMap.get(t.id) } : t;
+      })
+    );
+
+    try {
+      if (statusChanged) {
+        await api.patch(`/tasks/${draggedId}/status`, { status: targetStatus });
+        if (targetStatus === 'done') {
+          triggerCelebration();
+          toast.success('Xuất sắc! Đã hoàn thành nhiệm vụ 🎉');
+        } else {
+          toast.success('Đã cập nhật trạng thái');
+        }
+      }
+      if (orderedIds.length > 0) {
+        await api.patch('/tasks/reorder', { orderedIds });
+      }
+    } catch {
+      toast.error('Không thể lưu vị trí nhiệm vụ');
+      fetchAll();
+    }
+  };
+
+  const handleCellDrop = async (e, targetStatus, targetRowIdx = null) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const taskId = parseInt(e.dataTransfer.getData('text/plain'), 10) || draggingTaskId;
+    setDragOverCol(null);
+    setDragOverTarget(null);
+    setDragOverCell(null);
+    setDraggingTaskId(null);
+
+    if (!taskId) return;
+    await moveTaskToCell(taskId, targetStatus, targetRowIdx);
+  };
+
+  const handleStatusChange = async (id, status) => {
+    const currentRow = boardGrid.taskRowMap.get(id);
+    const targetSlotMap = boardGrid.cols[status]?.slotMap || new Map();
+
+    if (!filterStatus && currentRow != null) {
+      let destRow = currentRow;
+      if (targetSlotMap.has(destRow)) {
+        destRow = 0;
+        while (targetSlotMap.has(destRow)) destRow++;
+      }
+      await moveTaskToCell(id, status, destRow);
+      return;
+    }
+
+    try {
+      await api.patch(`/tasks/${id}/status`, { status });
+      if (status === 'done') {
+        triggerCelebration();
+        toast.success('Xuất sắc! Đã hoàn thành nhiệm vụ 🎉');
+      } else {
+        toast.success('Đã cập nhật trạng thái');
+      }
+      fetchAll();
+    } catch {
+      toast.error('Cập nhật thất bại');
+    }
+  };
 
   const handleFilterChange = (status) => {
     if (isProjectsView) {
@@ -778,7 +999,7 @@ export default function Dashboard() {
     setFilterDate('');
     setSearch('');
     setDebouncedSearch('');
-    setSortBy('custom');
+    setSortBy('');
   };
 
   return (
@@ -1021,14 +1242,13 @@ export default function Dashboard() {
                   </select>
 
                   {/* Date Filter */}
-                  <input
+                  <DateInput
                     id="filter-date"
-                    type="date"
-                    className="form-input"
                     style={{ width: 'auto', padding: '0.4rem 0.65rem' }}
                     value={filterDate}
                     onChange={e => setFilterDate(e.target.value)}
                     title="Lọc theo ngày tạo hoặc ngày thực hiện"
+                    pickerTitle="Chọn ngày cần lọc"
                   />
 
                   <select
@@ -1036,12 +1256,12 @@ export default function Dashboard() {
                     style={{ width: 'auto' }}
                     value={sortBy}
                     onChange={e => setSortBy(e.target.value)}
+                    title="Sắp xếp nhiệm vụ"
                   >
-                    <option value="custom">↕️ Thứ tự kéo thả</option>
+                    <option value="">Sắp xếp mặc định</option>
                     <option value="newest">🕒 Mới nhất</option>
                     <option value="due_date">📅 Hạn chót gần nhất</option>
                     <option value="priority">🔥 Ưu tiên cao nhất</option>
-                    <option value="alphabet">🔤 Tên (A-Z)</option>
                   </select>
 
                   <button
@@ -1085,10 +1305,11 @@ export default function Dashboard() {
             );
           })()}
 
-          {/* Kanban Board with Drag and Drop */}
+          {/* Kanban Board as Aligned 3-Column Table */}
           {filterStatus ? (
             <div
-              data-drop-container={filterStatus}
+              data-kanban-board=""
+              data-col-status={filterStatus}
               style={{ display: 'grid', gap: '0.65rem' }}
               onDragOver={(e) => handleDragOver(e, filterStatus)}
               onDrop={(e) => handleDrop(e, filterStatus)}
@@ -1125,26 +1346,30 @@ export default function Dashboard() {
               )}
             </div>
           ) : (
-            <div className="kanban-board">
-              {STATUS_COLS.map(col => {
-                const colTasks = tasksByStatus(col.key);
-                const isDragOver = dragOverCol === col.key;
-
-                const ColIcon = col.icon;
-                return (
-                  <div
-                    key={col.key}
-                    data-drop-container={col.key}
-                    className={`kanban-col ${isDragOver ? 'drag-over' : ''}`}
-                    onDragOver={(e) => handleDragOver(e, col.key)}
-                    onDragLeave={(e) => {
-                      if (e.currentTarget.contains(e.relatedTarget)) return;
-                      setDragOverCol(null);
-                      setDragOverTarget(null);
-                    }}
-                    onDrop={(e) => handleDrop(e, col.key)}
-                  >
-                    <div className="kanban-col-header">
+            <div className="kanban-table-wrapper">
+              <div
+                className="kanban-table-board"
+                data-kanban-board=""
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget)) return;
+                  setDragOverCol(null);
+                  setDragOverTarget(null);
+                  setDragOverCell(null);
+                }}
+              >
+                {/* Row 0: Aligned Table Column Headers */}
+                {STATUS_COLS.map((col, colIdx) => {
+                  const ColIcon = col.icon;
+                  const colTasks = boardGrid.cols[col.key]?.tasks || [];
+                  const isDragOver = dragOverCol === col.key;
+                  return (
+                    <div
+                      key={`hdr-${col.key}`}
+                      data-col-status={col.key}
+                      className={`kanban-table-header-cell ${isDragOver ? 'drag-over-col' : ''} ${colIdx === STATUS_COLS.length - 1 ? 'last-col' : ''}`}
+                      onDragOver={(e) => handleCellDragOver(e, col.key, null)}
+                      onDrop={(e) => handleCellDrop(e, col.key, null)}
+                    >
                       <div className="kanban-col-title">
                         <span className="kanban-col-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
                           <ColIcon size={16} />
@@ -1153,42 +1378,120 @@ export default function Dashboard() {
                       </div>
                       <span className="kanban-count">{colTasks.length}</span>
                     </div>
+                  );
+                })}
 
-                    <div className="kanban-tasks">
-                      {colTasks.length === 0 ? (
-                        <div
-                          className="empty-state"
-                          style={{
-                            padding: '1.5rem 0.5rem',
-                            border: '1px dashed var(--border)',
-                            borderRadius: 'var(--radius-sm)',
-                          }}
-                        >
-                          <div className="empty-state-icon" style={{ fontSize: '1.4rem' }}>📭</div>
-                          <p style={{ fontSize: '0.76rem' }}>Kéo nhiệm vụ thả vào đây</p>
-                        </div>
-                      ) : (
-                        colTasks.map(task => (
+                {/* Body Rows: Independent Grid Cells (leaving a cell keeps it empty without collapsing rows up) */}
+                {Array.from({ length: boardGrid.maxRows }, (_, rowIdx) =>
+                  STATUS_COLS.map((col, colIdx) => {
+                    const colData = boardGrid.cols[col.key];
+                    const task = colData?.slotMap.get(rowIdx);
+                    const isDragOverCol = dragOverCol === col.key;
+                    const isTargetCell =
+                      draggingTaskId != null &&
+                      dragOverCell?.colKey === col.key &&
+                      dragOverCell?.rowIdx === rowIdx &&
+                      task?.id !== draggingTaskId;
+
+                    return (
+                      <div
+                        key={`cell-${rowIdx}-${col.key}`}
+                        data-col-status={col.key}
+                        className={`kanban-table-cell ${isDragOverCol ? 'drag-over-col' : ''} ${isTargetCell ? 'drag-over-target' : ''} ${colIdx === STATUS_COLS.length - 1 ? 'last-col' : ''}`}
+                        onDragOver={(e) => handleCellDragOver(e, col.key, rowIdx)}
+                        onDrop={(e) => handleCellDrop(e, col.key, rowIdx)}
+                      >
+                        {task ? (
                           <TaskCard
-                            key={task.id}
                             task={task}
                             onEdit={handleEdit}
                             onDelete={handleDelete}
                             onStatusChange={handleStatusChange}
                             onViewHistory={id => setHistoryTaskId(id)}
                             isDragging={draggingTaskId === task.id}
-                            dropPlacement={dragOverTarget?.taskId === task.id ? dragOverTarget.placement : null}
+                            dropPlacement={null}
                             onDragStart={handleDragStart}
                             onDragEnd={handleDragEnd}
-                            onCardDragOver={handleCardDragOver}
-                            onCardDrop={handleCardDrop}
+                            onCardDragOver={(e) => handleCellDragOver(e, col.key, rowIdx)}
+                            onCardDrop={(e) => handleCellDrop(e, col.key, rowIdx)}
                           />
-                        ))
-                      )}
-                    </div>
+                        ) : quickAddCell?.colKey === col.key && quickAddCell?.rowIdx === rowIdx ? (
+                          <form
+                            className="kanban-cell-quick-form"
+                            onSubmit={(e) => handleQuickAdd(e, col.key, rowIdx)}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="text"
+                              className="form-input"
+                              style={{ fontSize: '0.82rem', padding: '0.45rem 0.65rem' }}
+                              placeholder="Nhập tiêu đề và nhấn Enter..."
+                              value={quickAddTitle}
+                              onChange={(e) => setQuickAddTitle(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  setQuickAddCell(null);
+                                  setQuickAddTitle('');
+                                }
+                              }}
+                              autoFocus
+                              disabled={quickAddLoading}
+                            />
+                            <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.4rem' }}>
+                              <button
+                                type="submit"
+                                className="btn btn-primary btn-sm"
+                                style={{ flex: 1, fontSize: '0.75rem' }}
+                                disabled={quickAddLoading || !quickAddTitle.trim()}
+                              >
+                                {quickAddLoading ? 'Đang tạo...' : 'Tạo'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => {
+                                  setQuickAddCell(null);
+                                  setQuickAddTitle('');
+                                }}
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`kanban-table-empty-slot clickable ${isTargetCell ? 'active' : ''}`}
+                            title="Bấm để tạo nhiệm vụ tại ô này"
+                            onClick={() => {
+                              setQuickAddCol(null);
+                              setQuickAddCell({ colKey: col.key, rowIdx });
+                              setQuickAddTitle('');
+                            }}
+                          >
+                            {isTargetCell ? (
+                              <span>↓ Thả vào ô này</span>
+                            ) : (
+                              <span className="kanban-empty-plus">+</span>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
 
-                    {/* Quick Inline Add input */}
-                    <div style={{ marginTop: '0.75rem' }}>
+                {/* Footer Row: Aligned Quick Inline Add Across All 3 Columns */}
+                {STATUS_COLS.map((col, colIdx) => {
+                  const isDragOver = dragOverCol === col.key;
+                  return (
+                    <div
+                      key={`ftr-${col.key}`}
+                      data-col-status={col.key}
+                      className={`kanban-table-footer-cell ${isDragOver ? 'drag-over-col' : ''} ${colIdx === STATUS_COLS.length - 1 ? 'last-col' : ''}`}
+                      onDragOver={(e) => handleCellDragOver(e, col.key, null)}
+                      onDrop={(e) => handleCellDrop(e, col.key, null)}
+                    >
                       {quickAddCol === col.key ? (
                         <form onSubmit={(e) => handleQuickAdd(e, col.key)}>
                           <input
@@ -1234,9 +1537,9 @@ export default function Dashboard() {
                         </button>
                       )}
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import ModalOverlay from '../../components/ModalOverlay';
+import DateInput from '../../components/DateInput';
 
 const STORY_POINTS_OPTIONS = [1, 2, 3, 5, 8, 13];
 
@@ -188,12 +189,11 @@ export default function TaskModal({ task, categories = [], onClose, onSave, onVi
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
               <div className="form-group">
                 <label className="form-label">Ngày thực hiện (Date)</label>
-                <input
+                <DateInput
                   id="task-due"
-                  type="date"
-                  className="form-input"
                   value={form.due_date}
                   onChange={e => set('due_date', e.target.value)}
+                  pickerTitle="Chọn ngày thực hiện"
                 />
               </div>
 

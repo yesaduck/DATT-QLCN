@@ -31,10 +31,10 @@ export default function UserApp() {
     <AuthProvider>
       <UserRoutes />
       <Toaster
-        position="top-center"
+        position="top-right"
         gutter={8}
         toastOptions={toastOptions}
-        containerStyle={{ zIndex: 20000, top: 16 }}
+        containerStyle={{ zIndex: 20000, top: 16, right: 16 }}
       />
     </AuthProvider>
   );

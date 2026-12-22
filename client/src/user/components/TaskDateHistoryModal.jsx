@@ -4,6 +4,7 @@ import api from '../services/api';
 import toast from 'react-hot-toast';
 import { CalendarIcon, XIcon } from '../../components/Icons';
 import ModalOverlay from '../../components/ModalOverlay';
+import DateInput from '../../components/DateInput';
 
 const PRIORITY_LABELS = {
   low: { label: 'Thấp', color: '#10b981', bg: 'rgba(16, 185, 129, 0.12)' },
@@ -117,12 +118,11 @@ export default function TaskDateHistoryModal({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
             <span style={{ fontSize: '0.88rem', fontWeight: 600 }}>Chọn ngày:</span>
-            <input
-              type="date"
-              className="form-input"
+            <DateInput
               value={selectedDate}
               onChange={e => setSelectedDate(e.target.value)}
               style={{ padding: '0.4rem 0.75rem', fontSize: '0.88rem', width: 'auto' }}
+              pickerTitle="Chọn ngày xem lịch sử"
             />
             <button
               type="button"

@@ -28,7 +28,9 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
   const [selectedSprintId, setSelectedSprintId] = useState('all');
   const [metricUnit, setMetricUnit] = useState('tasks'); // 'tasks' | 'points'
   const [activeTab, setActiveTab] = useState('chart'); // 'chart' | 'table' | 'breakdown'
+  const [chartType, setChartType] = useState('line'); // 'line' | 'bar' | 'pie'
   const [hoveredPoint, setHoveredPoint] = useState(null);
+  const [hoveredSlice, setHoveredSlice] = useState(null);
 
   // Filter tasks according to selected sprint
   const filteredTasks = useMemo(() => {
@@ -163,10 +165,23 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
     const completedTasks = filteredTasks.filter(t => t.status === 'done').length;
     const inProgressTasks = filteredTasks.filter(t => t.status === 'in_progress').length;
     const todoTasks = filteredTasks.filter(t => t.status === 'todo').length;
+    const cancelledTasks = filteredTasks.filter(t => t.status === 'cancelled').length;
 
     const totalPoints = filteredTasks.reduce((s, t) => s + (t.story_points || 0), 0);
     const completedPoints = filteredTasks.filter(t => t.status === 'done').reduce((s, t) => s + (t.story_points || 0), 0);
     const remainingPoints = totalPoints - completedPoints;
+
+    const sumMetric = (statusKey) =>
+      filteredTasks
+        .filter(t => t.status === statusKey)
+        .reduce((s, t) => s + (metricUnit === 'points' ? (t.story_points ? parseInt(t.story_points, 10) : 1) : 1), 0);
+
+    const statusSlices = [
+      { key: 'done', label: 'Hoàn thành', color: '#10b981', value: sumMetric('done'), count: completedTasks },
+      { key: 'in_progress', label: 'Đang làm', color: '#4f46e5', value: sumMetric('in_progress'), count: inProgressTasks },
+      { key: 'todo', label: 'Cần làm', color: '#f59e0b', value: sumMetric('todo'), count: todoTasks },
+      { key: 'cancelled', label: 'Đã hủy', color: '#ef4444', value: sumMetric('cancelled'), count: cancelledTasks },
+    ].filter(s => s.count > 0);
 
     const totalVal = metricUnit === 'points' ? (totalPoints || totalTasks) : totalTasks;
     const doneVal = metricUnit === 'points' ? completedPoints : completedTasks;
@@ -193,6 +208,8 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
       completedTasks,
       inProgressTasks,
       todoTasks,
+      cancelledTasks,
+      statusSlices,
       totalPoints,
       completedPoints,
       remainingPoints,
@@ -205,14 +222,14 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
     };
   }, [filteredTasks, metricUnit, timelineData, todayStr]);
 
-  // SVG Chart Dimensions & Coordinates
+  // SVG Chart Dimensions & Coordinates (Azure DevOps Sprint Burndown style)
   const chartConfig = useMemo(() => {
-    const width = 820;
-    const height = 340;
-    const padTop = 35;
-    const padRight = 35;
-    const padBottom = 45;
-    const padLeft = 55;
+    const width = 1100;
+    const height = 280;
+    const padTop = 26;
+    const padRight = 24;
+    const padBottom = 38;
+    const padLeft = 52;
 
     const plotWidth = width - padLeft - padRight;
     const plotHeight = height - padTop - padBottom;
@@ -220,7 +237,17 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
     const daysList = timelineData.days;
     const numDays = daysList.length;
 
-    const maxY = Math.max(1, Math.ceil(timelineData.totalScope * 1.15) || 5);
+    // Chọn bước nhảy số nguyên chuẩn (1, 2, 5, 10, 20, 25, 50...) để không bao giờ hiện số thập phân lẻ trên trục Y
+    const rawMax = Math.max(1, timelineData.totalScope);
+    let step = 1;
+    if (rawMax > 5) {
+      const roughStep = rawMax / 4;
+      const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
+      const normalized = roughStep / magnitude;
+      const niceNorm = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+      step = niceNorm * magnitude;
+    }
+    const maxY = Math.max(step, Math.ceil(rawMax / step) * step);
 
     const getX = (index) => {
       if (numDays <= 1) return padLeft + plotWidth / 2;
@@ -233,32 +260,37 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
       return padTop + plotHeight - ratio * plotHeight;
     };
 
-    // Build Ideal Path
-    const idealPath = daysList.map((d, i) => `${i === 0 ? 'M' : 'L'} ${getX(i)} ${getY(d.idealRemaining)}`).join(' ');
+    // Đường lý tưởng thẳng tắp chuẩn Scrum từ (Ngày đầu, Tổng khối lượng) -> (Ngày cuối, 0)
+    const idealStartX = getX(0);
+    const idealStartY = getY(timelineData.totalScope);
+    const idealEndX = getX(Math.max(0, numDays - 1));
+    const idealEndY = getY(0);
+    const idealPath = `M ${idealStartX} ${idealStartY} L ${idealEndX} ${idealEndY}`;
 
-    // Build Actual Path (only for past and today)
+    // Đường thực tế còn lại (chỉ vẽ tới ngày hiện tại)
     const actualPoints = daysList
       .map((d, i) => ({ x: getX(i), y: getY(d.remainingActual), d, i }))
       .filter(p => p.y !== null);
 
-    const actualPath = actualPoints.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-
-    // Area path under actual line
+    let actualPath = '';
     let actualArea = '';
-    if (actualPoints.length > 0) {
+    if (actualPoints.length > 1) {
+      actualPath = actualPoints.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
       const first = actualPoints[0];
       const last = actualPoints[actualPoints.length - 1];
       const bottomY = padTop + plotHeight;
       actualArea = `${actualPath} L ${last.x} ${bottomY} L ${first.x} ${bottomY} Z`;
+    } else if (actualPoints.length === 1) {
+      // Ngày đầu tiên: nối từ mức tổng khối lượng ban đầu xuống mức còn lại hiện tại để người dùng thấy rõ đường thực tế
+      const p0 = actualPoints[0];
+      const startScopeY = getY(p0.d.scopeUpToDay);
+      actualPath = `M ${p0.x} ${startScopeY} L ${p0.x} ${p0.y}`;
     }
 
-    // Horizontal Y Grid lines
+    // Horizontal integer Y Grid lines
     const gridLines = [];
-    const steps = 4;
-    for (let s = 0; s <= steps; s++) {
-      const val = Math.round((maxY / steps) * s * 10) / 10;
-      const y = getY(val);
-      gridLines.push({ val, y });
+    for (let v = 0; v <= maxY; v += step) {
+      gridLines.push({ val: v, y: getY(v) });
     }
 
     return {
@@ -446,37 +478,365 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
       {/* TAB 1: CHART VIEW */}
       {activeTab === 'chart' && (
         <div className="burndown-chart-card">
-          {/* Chart Header & Legend */}
+          {/* Chart Header, Legend & Chart Type Switcher */}
           <div className="chart-card-header">
-            <div className="chart-legend">
-              <div className="legend-item">
-                <span className="legend-line actual-line" />
-                <span>Thực tế còn lại (Nét liền tím)</span>
+            {chartType === 'pie' ? (
+              <div className="chart-legend">
+                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Tỷ lệ phân bổ theo trạng thái ({unitLabel})
+                </span>
               </div>
-              <div className="legend-item">
-                <span className="legend-line ideal-line" />
-                <span>Đường lý tưởng (Nét liền xám)</span>
+            ) : (
+              <div className="chart-legend">
+                <div className="legend-item">
+                  {chartType === 'bar' ? (
+                    <span style={{ width: 14, height: 10, borderRadius: 3, background: '#4f46e5', display: 'inline-block' }} />
+                  ) : (
+                    <svg width="24" height="12" aria-hidden="true">
+                      <rect x="0" y="6" width="24" height="6" fill="rgba(79, 70, 229, 0.16)" rx="1" />
+                      <line x1="0" y1="6" x2="24" y2="6" stroke="#4f46e5" strokeWidth="2.5" strokeLinecap="round" />
+                    </svg>
+                  )}
+                  <span>Còn lại thực tế</span>
+                </div>
+                <div className="legend-item">
+                  {chartType === 'bar' ? (
+                    <span style={{ width: 14, height: 10, borderRadius: 3, background: '#cbd5e1', display: 'inline-block' }} />
+                  ) : (
+                    <svg width="24" height="12" aria-hidden="true">
+                      <line x1="0" y1="6" x2="24" y2="6" stroke="#94a3b8" strokeWidth="2" strokeDasharray="5,4" strokeLinecap="round" />
+                    </svg>
+                  )}
+                  <span>Xu hướng lý tưởng</span>
+                </div>
               </div>
-              <div className="legend-item">
-                <span className="legend-dot today-dot" />
-                <span>Hôm nay ({formatDisplayDate(todayStr)})</span>
-              </div>
-            </div>
+            )}
 
-            <div className="chart-date-range">
-              📅 {startDate} → {endDate} ({timelineData.days.length} ngày)
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div className="chart-date-range">
+                {formatDisplayDate(startDate)} → {formatDisplayDate(endDate)} · {timelineData.days.length} ngày · {unitLabel}
+              </div>
+
+              <div className="burndown-toggle-group" role="group" aria-label="Loại biểu đồ">
+                <button
+                  type="button"
+                  className={`toggle-btn ${chartType === 'line' ? 'active' : ''}`}
+                  onClick={() => setChartType('line')}
+                >
+                  📉 Đường
+                </button>
+                <button
+                  type="button"
+                  className={`toggle-btn ${chartType === 'bar' ? 'active' : ''}`}
+                  onClick={() => setChartType('bar')}
+                >
+                  📊 Cột
+                </button>
+                <button
+                  type="button"
+                  className={`toggle-btn ${chartType === 'pie' ? 'active' : ''}`}
+                  onClick={() => setChartType('pie')}
+                >
+                  🍩 Tròn
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* SVG Canvas */}
+          {/* Chart Body */}
           {filteredTasks.length === 0 ? (
             <div className="chart-empty-state">
               <span style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>📋</span>
               <h4>Chưa có dữ liệu nhiệm vụ</h4>
               <p>Tạo các nhiệm vụ trong Project hoặc Sprint này để bắt đầu theo dõi tiến độ Burndown.</p>
             </div>
+          ) : chartType === 'pie' ? (
+            /* PIE / DONUT VIEW */
+            (() => {
+              const totalMetric = stats.statusSlices.reduce((s, item) => s + item.value, 0) || 1;
+              const radius = 78;
+              const circumference = 2 * Math.PI * radius;
+              let accumulatedPct = 0;
+              const activeSlice = stats.statusSlices.find(s => s.key === hoveredSlice) || null;
+
+              return (
+                <div className="burndown-pie-layout animate-fadein">
+                  <div className="burndown-pie-svg-box">
+                    <svg viewBox="0 0 220 220" className="burndown-pie-svg">
+                      <circle
+                        cx="110"
+                        cy="110"
+                        r={radius}
+                        fill="none"
+                        stroke="var(--bg-hover)"
+                        strokeWidth="30"
+                      />
+                      {stats.statusSlices.map((slice) => {
+                        const pct = slice.value / totalMetric;
+                        const segLen = pct * circumference;
+                        const dashOffset = -(accumulatedPct * circumference);
+                        accumulatedPct += pct;
+                        const isHovered = hoveredSlice === slice.key;
+
+                        return (
+                          <circle
+                            key={slice.key}
+                            cx="110"
+                            cy="110"
+                            r={radius}
+                            fill="none"
+                            stroke={slice.color}
+                            strokeWidth={isHovered ? 35 : 30}
+                            strokeDasharray={`${Math.max(0, segLen - 1.5)} ${circumference}`}
+                            strokeDashoffset={dashOffset}
+                            transform="rotate(-90 110 110)"
+                            style={{ cursor: 'pointer', transition: 'stroke-width 0.16s ease, opacity 0.16s ease', opacity: hoveredSlice && !isHovered ? 0.55 : 1 }}
+                            onMouseEnter={() => setHoveredSlice(slice.key)}
+                            onMouseLeave={() => setHoveredSlice(null)}
+                          />
+                        );
+                      })}
+                    </svg>
+                    <div className="burndown-pie-center">
+                      <div className="pie-center-value" style={{ color: activeSlice?.color || 'var(--text-primary)' }}>
+                        {activeSlice
+                          ? `${Math.round((activeSlice.value / totalMetric) * 100)}%`
+                          : `${stats.completionPct}%`}
+                      </div>
+                      <div className="pie-center-label">
+                        {activeSlice ? activeSlice.label : 'Hoàn thành'}
+                      </div>
+                      <div className="pie-center-sub">
+                        {activeSlice
+                          ? `${activeSlice.value} ${unitLabel}`
+                          : `${stats.doneVal}/${stats.totalVal} ${unitLabel}`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="burndown-pie-legend">
+                    {stats.statusSlices.map((slice) => {
+                      const pct = Math.round((slice.value / totalMetric) * 100);
+                      const isHovered = hoveredSlice === slice.key;
+                      return (
+                        <div
+                          key={slice.key}
+                          className={`pie-legend-card ${isHovered ? 'active' : ''}`}
+                          onMouseEnter={() => setHoveredSlice(slice.key)}
+                          onMouseLeave={() => setHoveredSlice(null)}
+                        >
+                          <div className="pie-legend-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              <span style={{ width: 10, height: 10, borderRadius: '50%', background: slice.color, flexShrink: 0 }} />
+                              <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>{slice.label}</strong>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem' }}>
+                              <strong style={{ fontSize: '0.9rem', color: slice.color }}>{pct}%</strong>
+                              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                ({slice.value} {unitLabel})
+                              </span>
+                            </div>
+                          </div>
+                          <div className="pie-legend-bar">
+                            <div className="pie-legend-bar-fill" style={{ width: `${pct}%`, background: slice.color }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()
+          ) : chartType === 'bar' ? (
+            /* BAR CHART VIEW */
+            <div className="svg-wrapper animate-fadein">
+              <svg
+                viewBox={`0 0 ${chartConfig.width} ${chartConfig.height}`}
+                className="burndown-svg"
+                preserveAspectRatio="xMidYMid meet"
+              >
+                {/* Y Grid Lines & Labels */}
+                {chartConfig.gridLines.map((g, idx) => (
+                  <g key={idx}>
+                    <line
+                      x1={chartConfig.padLeft}
+                      y1={g.y}
+                      x2={chartConfig.width - chartConfig.padRight}
+                      y2={g.y}
+                      stroke="var(--border-light, #e2e8f0)"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={chartConfig.padLeft - 10}
+                      y={g.y + 4}
+                      textAnchor="end"
+                      fill="var(--text-muted)"
+                      fontSize="11.5"
+                      fontFamily="Inter, sans-serif"
+                    >
+                      {g.val}
+                    </text>
+                  </g>
+                ))}
+
+                {/* Axis Frame */}
+                <line
+                  x1={chartConfig.padLeft}
+                  y1={chartConfig.padTop}
+                  x2={chartConfig.padLeft}
+                  y2={chartConfig.padTop + chartConfig.plotHeight}
+                  stroke="var(--border, #cbd5e1)"
+                  strokeWidth="1.25"
+                />
+                <line
+                  x1={chartConfig.padLeft}
+                  y1={chartConfig.padTop + chartConfig.plotHeight}
+                  x2={chartConfig.width - chartConfig.padRight}
+                  y2={chartConfig.padTop + chartConfig.plotHeight}
+                  stroke="var(--border, #cbd5e1)"
+                  strokeWidth="1.25"
+                />
+
+                {/* Grouped Bars per Day */}
+                {(() => {
+                  const daysList = timelineData.days;
+                  const numDays = Math.max(1, daysList.length);
+                  const slotW = chartConfig.plotWidth / numDays;
+                  const barW = Math.max(6, Math.min(26, slotW * 0.28));
+                  const gap = Math.max(2, Math.min(6, slotW * 0.06));
+                  const baseBottomY = chartConfig.padTop + chartConfig.plotHeight;
+                  const maxLabels = Math.min(numDays, numDays > 14 ? 8 : numDays);
+                  const labelStep = Math.max(1, Math.ceil(numDays / maxLabels));
+
+                  return daysList.map((d, idx) => {
+                    const cx = chartConfig.padLeft + (idx + 0.5) * slotW;
+                    const idealY = chartConfig.getY(d.idealRemaining);
+                    const idealH = Math.max(0, baseBottomY - idealY);
+                    const actualY = d.remainingActual !== null ? chartConfig.getY(d.remainingActual) : null;
+                    const actualH = actualY !== null ? Math.max(0, baseBottomY - actualY) : 0;
+                    const hasActual = d.isPastOrToday && d.remainingActual !== null;
+                    const isHovered = hoveredPoint?.date === d.date;
+                    const showLabel = idx === 0 || idx === numDays - 1 || idx % labelStep === 0;
+
+                    return (
+                      <g
+                        key={d.date}
+                        onMouseEnter={() => setHoveredPoint(d)}
+                        onMouseLeave={() => setHoveredPoint(null)}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        {isHovered && (
+                          <rect
+                            x={chartConfig.padLeft + idx * slotW + 2}
+                            y={chartConfig.padTop}
+                            width={Math.max(0, slotW - 4)}
+                            height={chartConfig.plotHeight}
+                            fill="rgba(79, 70, 229, 0.06)"
+                            rx="4"
+                          />
+                        )}
+
+                        {d.isToday && (
+                          <text
+                            x={cx}
+                            y={chartConfig.padTop - 8}
+                            textAnchor="middle"
+                            fill="#4f46e5"
+                            fontSize="10.5"
+                            fontWeight="700"
+                            fontFamily="Inter, sans-serif"
+                          >
+                            Hôm nay
+                          </text>
+                        )}
+
+                        {/* Actual Bar */}
+                        {hasActual && (
+                          <rect
+                            x={cx - barW - gap / 2}
+                            y={actualY}
+                            width={barW}
+                            height={Math.max(2, actualH)}
+                            fill="#4f46e5"
+                            rx="4"
+                          />
+                        )}
+
+                        {/* Ideal Bar */}
+                        <rect
+                          x={hasActual ? cx + gap / 2 : cx - barW / 2}
+                          y={idealY}
+                          width={barW}
+                          height={Math.max(2, idealH)}
+                          fill="#cbd5e1"
+                          rx="4"
+                        />
+
+                        {/* Value badge above actual bar */}
+                        {hasActual && numDays <= 16 && (
+                          <text
+                            x={cx - barW / 2 - gap / 2}
+                            y={Math.max(chartConfig.padTop + 10, actualY - 5)}
+                            textAnchor="middle"
+                            fill="#4f46e5"
+                            fontSize="10"
+                            fontWeight="700"
+                            fontFamily="Inter, sans-serif"
+                          >
+                            {d.remainingActual}
+                          </text>
+                        )}
+
+                        {showLabel && (
+                          <text
+                            x={cx}
+                            y={chartConfig.height - chartConfig.padBottom + 22}
+                            textAnchor="middle"
+                            fill={d.isToday ? '#4f46e5' : 'var(--text-secondary)'}
+                            fontWeight={d.isToday ? '700' : '500'}
+                            fontSize="11.5"
+                            fontFamily="Inter, sans-serif"
+                          >
+                            {d.displayDate}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  });
+                })()}
+              </svg>
+
+              {hoveredPoint && (
+                <div className="chart-floating-tooltip">
+                  <div className="tooltip-header">
+                    {hoveredPoint.date} {hoveredPoint.isToday ? '(Hôm nay)' : ''}
+                  </div>
+                  <div className="tooltip-body">
+                    <div className="tooltip-row">
+                      <span className="tooltip-label">Còn lại thực tế:</span>
+                      <strong style={{ color: '#818cf8' }}>
+                        {hoveredPoint.remainingActual !== null ? `${hoveredPoint.remainingActual} ${unitLabel}` : '—'}
+                      </strong>
+                    </div>
+                    <div className="tooltip-row">
+                      <span className="tooltip-label">Xu hướng lý tưởng:</span>
+                      <span style={{ color: '#94a3b8' }}>
+                        {hoveredPoint.idealRemaining} {unitLabel}
+                      </span>
+                    </div>
+                    <div className="tooltip-row">
+                      <span className="tooltip-label">Đã xong lũy kế:</span>
+                      <span style={{ color: '#34d399' }}>
+                        {hoveredPoint.completedUpToDay} {unitLabel}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
-            <div className="svg-wrapper">
+            /* LINE CHART VIEW (Azure DevOps Burndown) */
+            <div className="svg-wrapper animate-fadein">
               <svg
                 viewBox={`0 0 ${chartConfig.width} ${chartConfig.height}`}
                 className="burndown-svg"
@@ -485,18 +845,13 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                 <defs>
                   {/* Gradient for area fill under actual line */}
                   <linearGradient id="burndownGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#4f46e5" stopOpacity="0.28" />
-                    <stop offset="85%" stopColor="#4f46e5" stopOpacity="0.02" />
+                    <stop offset="0%" stopColor="#4f46e5" stopOpacity="0.2" />
+                    <stop offset="85%" stopColor="#4f46e5" stopOpacity="0.03" />
                     <stop offset="100%" stopColor="#4f46e5" stopOpacity="0" />
                   </linearGradient>
-
-                  {/* Glow filter for active point */}
-                  <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                    <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#4f46e5" floodOpacity="0.4" />
-                  </filter>
                 </defs>
 
-                {/* Y Grid lines & Labels */}
+                {/* Subtle Horizontal Y Grid lines & Labels */}
                 {chartConfig.gridLines.map((g, idx) => (
                   <g key={idx} className="grid-group">
                     <line
@@ -504,8 +859,7 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                       y1={g.y}
                       x2={chartConfig.width - chartConfig.padRight}
                       y2={g.y}
-                      stroke="var(--border)"
-                      strokeDasharray="4,4"
+                      stroke="var(--border-light, #e2e8f0)"
                       strokeWidth="1"
                     />
                     <text
@@ -513,7 +867,7 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                       y={g.y + 4}
                       textAnchor="end"
                       fill="var(--text-muted)"
-                      fontSize="11"
+                      fontSize="11.5"
                       fontFamily="Inter, sans-serif"
                     >
                       {g.val}
@@ -526,6 +880,7 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                   (() => {
                     const todayIdx = timelineData.days.findIndex(d => d.isToday);
                     const todayX = chartConfig.getX(todayIdx);
+                    const textAnchor = todayIdx === 0 ? 'start' : todayIdx === timelineData.days.length - 1 ? 'end' : 'middle';
                     return (
                       <g className="today-marker">
                         <line
@@ -533,20 +888,21 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                           y1={chartConfig.padTop}
                           x2={todayX}
                           y2={chartConfig.padTop + chartConfig.plotHeight}
-                          stroke="#ef4444"
-                          strokeWidth="1.5"
+                          stroke="#6366f1"
+                          strokeWidth="1.25"
                           strokeDasharray="3,3"
-                          opacity="0.8"
+                          opacity="0.55"
                         />
                         <text
                           x={todayX}
                           y={chartConfig.padTop - 8}
-                          textAnchor="middle"
-                          fill="#ef4444"
-                          fontSize="10"
-                          fontWeight="700"
+                          textAnchor={textAnchor}
+                          fill="#4f46e5"
+                          fontSize="10.5"
+                          fontWeight="600"
+                          fontFamily="Inter, sans-serif"
                         >
-                          HÔM NAY
+                          Hôm nay
                         </text>
                       </g>
                     );
@@ -566,22 +922,40 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                         x2={hX}
                         y2={chartConfig.padTop + chartConfig.plotHeight}
                         stroke="#6366f1"
-                        strokeWidth="1.5"
+                        strokeWidth="1.25"
                         strokeDasharray="2,2"
-                        opacity="0.6"
+                        opacity="0.5"
                       />
                     );
                   })()
                 )}
 
-                {/* Ideal Guideline Path - NÉT LIỀN (Solid Line) */}
+                {/* Axis Frame (Left Y-Axis & Bottom X-Axis) */}
+                <line
+                  x1={chartConfig.padLeft}
+                  y1={chartConfig.padTop}
+                  x2={chartConfig.padLeft}
+                  y2={chartConfig.padTop + chartConfig.plotHeight}
+                  stroke="var(--border, #cbd5e1)"
+                  strokeWidth="1.25"
+                />
+                <line
+                  x1={chartConfig.padLeft}
+                  y1={chartConfig.padTop + chartConfig.plotHeight}
+                  x2={chartConfig.width - chartConfig.padRight}
+                  y2={chartConfig.padTop + chartConfig.plotHeight}
+                  stroke="var(--border, #cbd5e1)"
+                  strokeWidth="1.25"
+                />
+
+                {/* Ideal Trend Line (Dashed gray diagonal) */}
                 <path
                   d={chartConfig.idealPath}
                   fill="none"
-                  stroke="#64748b"
-                  strokeWidth="2.5"
+                  stroke="#94a3b8"
+                  strokeWidth="2"
+                  strokeDasharray="6,5"
                   strokeLinecap="round"
-                  strokeLinejoin="round"
                 />
 
                 {/* Actual Area Fill */}
@@ -592,15 +966,27 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                   />
                 )}
 
-                {/* Actual Line Path - NÉT LIỀN (Solid Line) */}
+                {/* Actual Remaining Line Path */}
                 {chartConfig.actualPath && (
                   <path
                     d={chartConfig.actualPath}
                     fill="none"
                     stroke="#4f46e5"
-                    strokeWidth="3.5"
+                    strokeWidth="2.75"
                     strokeLinecap="round"
                     strokeLinejoin="round"
+                  />
+                )}
+
+                {/* Initial Scope Anchor on Day 1 */}
+                {chartConfig.actualPoints.length === 1 && (
+                  <circle
+                    cx={chartConfig.actualPoints[0].x}
+                    cy={chartConfig.getY(chartConfig.actualPoints[0].d.scopeUpToDay)}
+                    r="3.5"
+                    fill="#ffffff"
+                    stroke="#4f46e5"
+                    strokeWidth="2"
                   />
                 )}
 
@@ -613,33 +999,30 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                     onMouseLeave={() => setHoveredPoint(null)}
                     style={{ cursor: 'pointer' }}
                   >
-                    {/* Invisible hit target for better hover detection */}
                     <circle cx={p.x} cy={p.y} r="14" fill="transparent" />
 
-                    {/* Outer glow ring when hovered */}
                     {hoveredPoint?.date === p.d.date && (
                       <circle
                         cx={p.x}
                         cy={p.y}
-                        r="10"
+                        r="9.5"
                         fill="#4f46e5"
-                        opacity="0.25"
+                        opacity="0.2"
                       />
                     )}
 
                     <circle
                       cx={p.x}
                       cy={p.y}
-                      r={p.d.isToday ? 6 : 4.5}
-                      fill={p.d.isToday ? '#ef4444' : '#ffffff'}
-                      stroke={p.d.isToday ? '#ef4444' : '#4f46e5'}
-                      strokeWidth="2.5"
-                      filter="url(#glow)"
+                      r={p.d.isToday ? 5.5 : 4.5}
+                      fill={p.d.isToday ? '#4f46e5' : '#ffffff'}
+                      stroke={p.d.isToday ? '#ffffff' : '#4f46e5'}
+                      strokeWidth="2.25"
                     />
                   </g>
                 ))}
 
-                {/* X-Axis Date Labels - TỰ CĂN ĐỀU (Evenly Balanced) */}
+                {/* X-Axis Date Labels - TỰ CĂN ĐỀU */}
                 {(() => {
                   const total = timelineData.days.length;
                   if (total === 0) return null;
@@ -668,9 +1051,9 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
                         x={x}
                         y={y}
                         textAnchor={anchor}
-                        fill={d.isToday ? '#ef4444' : 'var(--text-secondary)'}
+                        fill={d.isToday ? '#4f46e5' : 'var(--text-secondary)'}
                         fontWeight={d.isToday ? '700' : '500'}
-                        fontSize="11"
+                        fontSize="11.5"
                         fontFamily="Inter, sans-serif"
                       >
                         {d.displayDate}
@@ -684,30 +1067,30 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
               {hoveredPoint && (
                 <div className="chart-floating-tooltip">
                   <div className="tooltip-header">
-                    📅 {hoveredPoint.date} {hoveredPoint.isToday ? '(Hôm nay)' : ''}
+                    {hoveredPoint.date} {hoveredPoint.isToday ? '(Hôm nay)' : ''}
                   </div>
                   <div className="tooltip-body">
                     <div className="tooltip-row">
                       <span className="tooltip-label">Còn lại thực tế:</span>
-                      <strong style={{ color: '#4f46e5' }}>
+                      <strong style={{ color: '#818cf8' }}>
                         {hoveredPoint.remainingActual !== null ? `${hoveredPoint.remainingActual} ${unitLabel}` : '—'}
                       </strong>
                     </div>
                     <div className="tooltip-row">
-                      <span className="tooltip-label">Mục tiêu lý tưởng:</span>
-                      <span style={{ color: '#64748b' }}>
+                      <span className="tooltip-label">Xu hướng lý tưởng:</span>
+                      <span style={{ color: '#94a3b8' }}>
                         {hoveredPoint.idealRemaining} {unitLabel}
                       </span>
                     </div>
                     <div className="tooltip-row">
                       <span className="tooltip-label">Đã xong lũy kế:</span>
-                      <span style={{ color: '#10b981' }}>
+                      <span style={{ color: '#34d399' }}>
                         {hoveredPoint.completedUpToDay} {unitLabel}
                       </span>
                     </div>
                     {hoveredPoint.doneTasksCount > 0 && (
                       <div className="tooltip-row highlight-done">
-                        <span>🎉 Xong trong ngày:</span>
+                        <span>Xong trong ngày:</span>
                         <strong>+{hoveredPoint.doneTasksCount} task</strong>
                       </div>
                     )}
@@ -716,11 +1099,6 @@ export default function BurndownChart({ project, tasks = [], sprints = [], onSel
               )}
             </div>
           )}
-
-          {/* Quick explanation footer */}
-          <div className="chart-footer-hint">
-            💡 <em>Gợi ý đọc biểu đồ:</em> Nếu đường màu xanh tím <strong>nằm dưới</strong> đường đứt đoạn xám nghĩa là dự án đang <strong>nhanh hơn tiến độ</strong>. Nếu nằm phía trên, cần tập trung đẩy nhanh để kịp thời hạn.
-          </div>
         </div>
       )}
 

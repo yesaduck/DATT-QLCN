@@ -10,6 +10,7 @@ import TaskHistoryModal from '../components/TaskHistoryModal';
 import TaskDateHistoryModal from '../components/TaskDateHistoryModal';
 import NotificationCenter from '../components/NotificationCenter';
 import ModalOverlay from '../../components/ModalOverlay';
+import DateInput from '../../components/DateInput';
 
 const STATUS_COLUMNS = [
   { key: 'todo', label: 'To Do', color: '#64748b', icon: '📋' },
@@ -550,13 +551,13 @@ function TaskDetailModal({ task, onClose, onUpdate, onDelete, projectMembers, sp
                     </button>
                   )}
                 </div>
-                <input
-                  type="date"
-                  className="form-input"
+                <DateInput
                   value={task.due_date ? String(task.due_date).slice(0, 10) : ''}
                   disabled={!canEdit}
                   onChange={e => handleUpdateTaskField({ due_date: e.target.value || null }, 'Đã cập nhật deadline')}
-                  style={{ fontSize: '0.85rem', marginTop: '0.35rem' }}
+                  style={{ fontSize: '0.85rem' }}
+                  wrapperStyle={{ marginTop: '0.35rem' }}
+                  pickerTitle="Chọn hạn chót (Deadline)"
                 />
               </div>
 
@@ -712,55 +713,154 @@ function TaskDetailModal({ task, onClose, onUpdate, onDelete, projectMembers, sp
   );
 }
 
-// ── Kanban Card ────────────────────────────────────────────────
-function KanbanCard({ task, onDragStart, onClick, canEdit = true }) {
+// ── Project Board Card (Matches aligned Dashboard table card UI) ──
+function ProjectBoardCard({
+  task,
+  canEdit = true,
+  isDragging = false,
+  onClick,
+  onStatusChange,
+  onDragStart,
+  onDragEnd,
+  onCardDragOver,
+  onCardDrop,
+}) {
   const prio = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.medium;
-  const isOverdue = task.due_date && new Date(task.due_date) < new Date() && task.status !== 'done';
+  const isDone = task.status === 'done';
+  const isOverdue = task.due_date && new Date(task.due_date) < new Date() && !isDone;
   const initials = (user) => user?.name?.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+
+  const handleCheckboxClick = (e) => {
+    e.stopPropagation();
+    if (!canEdit) {
+      toast.error('Bạn chỉ có quyền xem (Viewer), không thể đổi trạng thái.');
+      return;
+    }
+    onStatusChange(task.id, isDone ? 'todo' : 'done');
+  };
+
+  const timeRangeStr = task.start_time
+    ? `${task.start_time.slice(0, 5)}${task.end_time ? ` – ${task.end_time.slice(0, 5)}` : ''}`
+    : null;
+
+  const quickTargets = STATUS_COLUMNS.filter(
+    (s) => s.key !== task.status && s.key !== 'cancelled'
+  );
 
   return (
     <div
-      className="kanban-card"
+      data-task-id={task.id}
+      className={`task-card ${isDragging ? 'dragging' : ''} ${isDone ? 'completed-card' : ''}`}
       draggable={canEdit}
-      onDragStart={canEdit ? (e => onDragStart(e, task)) : undefined}
+      onDragStart={canEdit ? (e) => onDragStart(e, task.id) : undefined}
+      onDragEnd={onDragEnd}
+      onDragOver={onCardDragOver}
+      onDrop={onCardDrop}
       onClick={() => onClick(task)}
       style={{ cursor: canEdit ? 'grab' : 'pointer' }}
     >
-      {task.Category && (
-        <div className="kanban-card-tag" style={{ '--cat-color': task.Category.color }}>
-          {task.Category.name}
+      <div className="task-card-actions" onClick={e => e.stopPropagation()}>
+        <button
+          className="btn-icon"
+          title="Xem / Chỉnh sửa chi tiết"
+          onClick={() => onClick(task)}
+          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.78rem' }}
+        >
+          ✏️
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+        {canEdit && (
+          <span className="task-drag-handle" title="Kéo thả để di chuyển ô">
+            ⋮⋮
+          </span>
+        )}
+
+        <button
+          type="button"
+          className={`task-checkbox ${isDone ? 'checked' : ''}`}
+          onClick={handleCheckboxClick}
+          title={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành'}
+        >
+          {isDone ? '✓' : ''}
+        </button>
+
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            className="task-card-title"
+            style={{
+              textDecoration: isDone ? 'line-through' : 'none',
+              opacity: isDone ? 0.75 : 1,
+            }}
+          >
+            {task.title}
+          </div>
+
+          {task.description && (
+            <div
+              className="task-card-desc"
+              style={{
+                textDecoration: isDone ? 'line-through' : 'none',
+                opacity: isDone ? 0.6 : 1,
+              }}
+            >
+              {task.description}
+            </div>
+          )}
         </div>
-      )}
-      <p className="kanban-card-title">{task.title}</p>
-      <div className="kanban-card-footer">
-        <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="priority-dot" style={{ '--p-color': prio.color }} title={prio.label} />
-          {task.due_date && (
-            <span className={`due-badge ${isOverdue ? 'overdue' : ''}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
-              📅 {new Date(task.due_date).toLocaleDateString('vi-VN', { month: 'short', day: 'numeric' })}
-              {task.is_edited && (
-                <span style={{ color: '#d97706', fontWeight: 700, fontSize: '0.68rem', marginLeft: '0.1rem' }} title="Đã chỉnh sửa">
-                  (Đã chỉnh sửa)
-                </span>
-              )}
-            </span>
-          )}
-          {!task.due_date && task.is_edited && (
-            <span style={{ color: '#d97706', fontWeight: 600, fontSize: '0.68rem', background: 'rgba(245, 158, 11, 0.12)', padding: '0.1rem 0.35rem', borderRadius: '4px' }}>
-              (Đã chỉnh sửa)
-            </span>
-          )}
-          {task.start_time && (
-            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-              ⏰ {task.start_time.slice(0, 5)}{task.end_time ? `-${task.end_time.slice(0, 5)}` : ''}
-            </span>
-          )}
-          {task.story_points && (
-            <span className="sp-badge-sm">{task.story_points} SP</span>
-          )}
-        </div>
+      </div>
+
+      <div className="task-card-meta" style={{ paddingLeft: canEdit ? '1.75rem' : '1.4rem', flexWrap: 'wrap', gap: '0.35rem' }}>
+        <span className="priority-dot" style={{ '--p-color': prio.color }} title={prio.label} />
+        <span
+          className="badge"
+          style={{
+            background: prio.bg,
+            color: prio.color,
+            fontSize: '0.68rem',
+            padding: '0.12rem 0.45rem',
+            fontWeight: 700,
+          }}
+        >
+          {prio.label}
+        </span>
+
+        {task.Category && (
+          <span className="task-category-badge" style={{ '--cat-color': task.Category.color }}>
+            {task.Category.name}
+          </span>
+        )}
+
+        {task.due_date && (
+          <span className={`due-badge ${isOverdue ? 'overdue' : ''}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
+            📅 {new Date(task.due_date).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}
+            {task.is_edited && (
+              <span style={{ color: '#d97706', fontWeight: 700, fontSize: '0.68rem' }} title="Đã chỉnh sửa">
+                (Đã chỉnh sửa)
+              </span>
+            )}
+          </span>
+        )}
+
+        {!task.due_date && task.is_edited && (
+          <span style={{ color: '#d97706', fontWeight: 600, fontSize: '0.68rem', background: 'rgba(245, 158, 11, 0.12)', padding: '0.1rem 0.35rem', borderRadius: '4px' }}>
+            (Đã chỉnh sửa)
+          </span>
+        )}
+
+        {timeRangeStr && (
+          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+            ⏰ {timeRangeStr}
+          </span>
+        )}
+
+        {task.story_points ? (
+          <span className="sp-badge-sm">{task.story_points} SP</span>
+        ) : null}
+
         {task.assignee && (
-          <div className="member-avatar-sm" title={task.assignee.name}>
+          <div className="member-avatar-sm" style={{ marginLeft: 'auto' }} title={task.assignee.name}>
             {task.assignee.avatar_url
               ? <img src={task.assignee.avatar_url} alt={task.assignee.name} />
               : initials(task.assignee)
@@ -768,63 +868,93 @@ function KanbanCard({ task, onDragStart, onClick, canEdit = true }) {
           </div>
         )}
       </div>
-    </div>
-  );
-}
 
-// ── Kanban Column ──────────────────────────────────────────────
-function KanbanColumn({ col, tasks, onDragStart, onDrop, onCardClick, canEdit = true }) {
-  const [isDragOver, setIsDragOver] = useState(false);
-
-  return (
-    <div
-      className={`kanban-column ${isDragOver ? 'drag-over' : ''}`}
-      onDragOver={e => {
-        if (!canEdit) return;
-        e.preventDefault();
-        setIsDragOver(true);
-      }}
-      onDragLeave={() => setIsDragOver(false)}
-      onDrop={e => {
-        setIsDragOver(false);
-        if (!canEdit) return;
-        onDrop(e, col.key);
-      }}
-    >
-      <div className="kanban-column-header">
-        <div className="kanban-col-title">
-          <span style={{ color: col.color }}>{col.icon}</span>
-          <span>{col.label}</span>
+      {canEdit && quickTargets.length > 0 && (
+        <div className="task-status-actions" onClick={e => e.stopPropagation()} style={{ paddingLeft: '1.75rem' }}>
+          {quickTargets.map(s => (
+            <button
+              key={s.key}
+              type="button"
+              className="status-pill-btn"
+              onClick={() => onStatusChange(task.id, s.key)}
+              title={`Chuyển sang ${s.label}`}
+            >
+              <span>{s.icon}</span>
+              <span>Chuyển {s.label}</span>
+            </button>
+          ))}
         </div>
-        <span className="kanban-count">{tasks.length}</span>
-      </div>
-      <div className="kanban-cards">
-        {tasks.map(t => (
-          <KanbanCard
-            key={t.id}
-            task={t}
-            canEdit={canEdit}
-            onDragStart={onDragStart}
-            onClick={onCardClick}
-          />
-        ))}
-        {tasks.length === 0 && (
-          <div className="kanban-empty-col">
-            <span style={{ fontSize: '1.5rem', opacity: 0.3 }}>{col.icon}</span>
-            <span>Không có task</span>
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }
 
-// ── Board View ─────────────────────────────────────────────────
-function BoardView({ project, tasks, setTasks, sprints = [], setSprints, projectMembers, onSync, onSwitchToBacklog, canEdit = true, isViewer = false }) {
-  const [draggedTask, setDraggedTask] = useState(null);
+// ── Board View (Aligned 4-Column Table + Sprint Selector on Top) ──
+function BoardView({ project, tasks, setTasks, sprints = [], setSprints, projectMembers, onSync, canEdit = true, isViewer = false }) {
+  const [draggingTaskId, setDraggingTaskId] = useState(null);
+  const [dragOverCol, setDragOverCol] = useState(null);
+  const [dragOverCell, setDragOverCell] = useState(null);
   const [selectedTask, setSelectedTask] = useState(null);
-  const [sprintFilter, setSprintFilter] = useState('active'); // 'active' | 'all' | 'backlog' | sprintId
-  const [syncing, setSyncing] = useState(false);
+  const [sprintFilter, setSprintFilter] = useState('all'); // Mặc định hiển thị Tất cả
+  const [searchQuery, setSearchQuery] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [spFilter, setSpFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+
+  // Quick Inline Add state per column or exact grid cell
+  const [quickAddCol, setQuickAddCol] = useState(null);
+  const [quickAddCell, setQuickAddCell] = useState(null); // { colKey, rowIdx }
+  const [quickAddTitle, setQuickAddTitle] = useState('');
+  const [quickAddLoading, setQuickAddLoading] = useState(false);
+
+  // Persistent per-cell row slots per project so leaving a cell keeps it empty
+  const boardSlotStorageKey = `taskflow_project_board_slots_${project.id}`;
+  const [boardRowSlots, setBoardRowSlots] = useState(() => {
+    try {
+      const raw = localStorage.getItem(`taskflow_project_board_slots_${project.id}`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(boardSlotStorageKey);
+      setBoardRowSlots(raw ? JSON.parse(raw) : {});
+    } catch {
+      setBoardRowSlots({});
+    }
+  }, [boardSlotStorageKey]);
+
+  const updateBoardRowSlots = useCallback((updater) => {
+    setBoardRowSlots((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      try {
+        localStorage.setItem(boardSlotStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, [boardSlotStorageKey]);
+
+  useEffect(() => {
+    const clearDragState = () => {
+      setDraggingTaskId(null);
+      setDragOverCol(null);
+      setDragOverCell(null);
+    };
+    window.addEventListener('dragend', clearDragState);
+    window.addEventListener('drop', clearDragState);
+    window.addEventListener('mouseup', clearDragState);
+    return () => {
+      window.removeEventListener('dragend', clearDragState);
+      window.removeEventListener('drop', clearDragState);
+      window.removeEventListener('mouseup', clearDragState);
+    };
+  }, []);
 
   const activeSprint = sprints.find(s => s.status === 'active');
 
@@ -837,62 +967,266 @@ function BoardView({ project, tasks, setTasks, sprints = [], setSprints, project
 
   const filteredTasks = tasks.filter(task => {
     if (sprintFilter === 'active') {
-      return activeSprint ? task.sprint_id === activeSprint.id : true;
+      if (activeSprint && task.sprint_id !== activeSprint.id) return false;
+    } else if (sprintFilter === 'backlog') {
+      if (task.sprint_id) return false;
+    } else if (sprintFilter !== 'all') {
+      if (task.sprint_id !== parseInt(sprintFilter, 10)) return false;
     }
-    if (sprintFilter === 'all') return true;
-    if (sprintFilter === 'backlog') return !task.sprint_id;
-    return task.sprint_id === parseInt(sprintFilter, 10);
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const matchTitle = task.title?.toLowerCase().includes(q);
+      const matchDesc = task.description?.toLowerCase().includes(q);
+      if (!matchTitle && !matchDesc) return false;
+    }
+    if (priorityFilter && task.priority !== priorityFilter) return false;
+    if (assigneeFilter) {
+      if (assigneeFilter === 'unassigned') {
+        if (task.assignee_id) return false;
+      } else if (String(task.assignee_id) !== String(assigneeFilter)) {
+        return false;
+      }
+    }
+    if (spFilter && String(task.story_points ?? '') !== String(spFilter)) return false;
+    if (dateFilter) {
+      const taskDate = task.due_date ? String(task.due_date).slice(0, 10) : '';
+      const createdDate = task.createdAt ? String(task.createdAt).slice(0, 10) : '';
+      if (taskDate !== dateFilter && createdDate !== dateFilter) return false;
+    }
+
+    return true;
   });
 
-  const handleDragStart = (e, task) => {
+  // Compute grid slots per column for filteredTasks
+  const boardGrid = (() => {
+    const cols = {};
+    const taskRowMap = new Map();
+    let maxRowUsed = -1;
+
+    for (const col of STATUS_COLUMNS) {
+      const colTasks = filteredTasks
+        .filter((t) => t.status === col.key)
+        .sort((a, b) => {
+          const posDiff = (a.position ?? 0) - (b.position ?? 0);
+          if (posDiff !== 0) return posDiff;
+          return new Date(b.createdAt) - new Date(a.createdAt);
+        });
+      const slotMap = new Map();
+      const unplaced = [];
+
+      for (const t of colTasks) {
+        const savedRow = boardRowSlots[String(t.id)];
+        if (Number.isInteger(savedRow) && savedRow >= 0 && !slotMap.has(savedRow)) {
+          slotMap.set(savedRow, t);
+          taskRowMap.set(t.id, savedRow);
+          if (savedRow > maxRowUsed) maxRowUsed = savedRow;
+        } else {
+          unplaced.push(t);
+        }
+      }
+      for (const t of unplaced) {
+        let r = 0;
+        while (slotMap.has(r)) r++;
+        slotMap.set(r, t);
+        taskRowMap.set(t.id, r);
+        if (r > maxRowUsed) maxRowUsed = r;
+      }
+
+      cols[col.key] = { slotMap, tasks: colTasks };
+    }
+
+    return {
+      cols,
+      taskRowMap,
+      maxRows: Math.max(4, maxRowUsed + 2),
+    };
+  })();
+
+  const handleDragStart = (e, taskId) => {
     if (!canEdit) return;
-    setDraggedTask(task);
+    setDraggingTaskId(taskId);
     e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(taskId));
   };
 
-  const handleDrop = async (e, newStatus) => {
+  const handleDragEnd = () => {
+    setDraggingTaskId(null);
+    setDragOverCol(null);
+    setDragOverCell(null);
+  };
+
+  const handleCellDragOver = (e, colKey, rowIdx) => {
+    if (!canEdit) return;
     e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverCol !== colKey) setDragOverCol(colKey);
+    if (dragOverCell?.colKey !== colKey || dragOverCell?.rowIdx !== rowIdx) {
+      setDragOverCell({ colKey, rowIdx });
+    }
+  };
+
+  const moveTaskToCell = async (draggedId, targetStatus, targetRowIdx = null) => {
     if (!canEdit) {
       toast.error('Bạn chỉ có quyền xem (Viewer), không thể di chuyển nhiệm vụ.');
       return;
     }
-    if (!draggedTask || draggedTask.status === newStatus) return;
+    const draggedTask = tasks.find((t) => t.id === draggedId);
+    if (!draggedTask) return;
 
-    const oldStatus = draggedTask.status;
-    setTasks(ts => ts.map(t => t.id === draggedTask.id ? { ...t, status: newStatus } : t));
+    const sourceStatus = draggedTask.status;
+    const sourceRow = boardGrid.taskRowMap.get(draggedId) ?? 0;
+    const targetSlotMap = boardGrid.cols[targetStatus]?.slotMap || new Map();
+
+    // Snapshot every visible task row so leaving a cell keeps it empty
+    const nextSlots = { ...boardRowSlots };
+    for (const [id, r] of boardGrid.taskRowMap.entries()) {
+      nextSlots[String(id)] = r;
+    }
+
+    let resolvedTargetRow = targetRowIdx;
+    if (resolvedTargetRow == null || resolvedTargetRow < 0) {
+      let r = 0;
+      while (targetSlotMap.has(r) && targetSlotMap.get(r).id !== draggedId) r++;
+      resolvedTargetRow = r;
+    }
+
+    const occupant = targetSlotMap.get(resolvedTargetRow);
+    if (occupant && occupant.id === draggedId && sourceStatus === targetStatus) {
+      return;
+    }
+
+    if (occupant && occupant.id !== draggedId) {
+      if (sourceStatus === targetStatus) {
+        nextSlots[String(draggedId)] = resolvedTargetRow;
+        nextSlots[String(occupant.id)] = sourceRow;
+      } else {
+        nextSlots[String(draggedId)] = resolvedTargetRow;
+        let curTask = occupant;
+        let nextR = resolvedTargetRow + 1;
+        while (curTask) {
+          const existing = targetSlotMap.get(nextR);
+          nextSlots[String(curTask.id)] = nextR;
+          curTask = existing && existing.id !== curTask.id ? existing : null;
+          nextR++;
+        }
+      }
+    } else {
+      nextSlots[String(draggedId)] = resolvedTargetRow;
+    }
+
+    const statusChanged = sourceStatus !== targetStatus;
+    const targetColEntries = filteredTasks
+      .filter((t) => t.id === draggedId || t.status === targetStatus)
+      .map((t) => ({ id: t.id, row: nextSlots[String(t.id)] ?? 0 }))
+      .sort((a, b) => a.row - b.row);
+    const orderedIds = targetColEntries.map((item) => item.id);
+    const posMap = new Map(orderedIds.map((id, idx) => [id, idx]));
+
+    updateBoardRowSlots(nextSlots);
+    setTasks((ts) =>
+      ts.map((t) => {
+        if (t.id === draggedId) {
+          return { ...t, status: targetStatus, position: posMap.get(t.id) ?? t.position };
+        }
+        return posMap.has(t.id) ? { ...t, position: posMap.get(t.id) } : t;
+      })
+    );
 
     try {
-      await api.patch(`/tasks/${draggedTask.id}/status`, { status: newStatus });
-      toast.success(`Task "${draggedTask.title.slice(0, 30)}" → ${STATUS_COLUMNS.find(c => c.key === newStatus)?.label}`);
+      if (statusChanged) {
+        await api.patch(`/tasks/${draggedId}/status`, { status: targetStatus });
+        toast.success(`Task "${draggedTask.title.slice(0, 30)}" → ${STATUS_COLUMNS.find(c => c.key === targetStatus)?.label}`);
+      }
+      if (orderedIds.length > 0) {
+        await api.patch('/tasks/reorder', { orderedIds });
+      }
     } catch {
-      setTasks(ts => ts.map(t => t.id === draggedTask.id ? { ...t, status: oldStatus } : t));
       toast.error('Cập nhật thất bại');
+      if (onSync) onSync();
     }
-    setDraggedTask(null);
   };
 
-  const handleManualSync = async () => {
-    if (!onSync) return;
-    setSyncing(true);
+  const handleCellDrop = async (e, targetStatus, targetRowIdx = null) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const taskId = parseInt(e.dataTransfer.getData('text/plain'), 10) || draggingTaskId;
+    setDragOverCol(null);
+    setDragOverCell(null);
+    setDraggingTaskId(null);
+    if (!taskId) return;
+    await moveTaskToCell(taskId, targetStatus, targetRowIdx);
+  };
+
+  const handleStatusChange = async (id, nextStatus) => {
+    const currentRow = boardGrid.taskRowMap.get(id);
+    const targetSlotMap = boardGrid.cols[nextStatus]?.slotMap || new Map();
+
+    if (currentRow != null) {
+      let destRow = currentRow;
+      if (targetSlotMap.has(destRow)) {
+        destRow = 0;
+        while (targetSlotMap.has(destRow)) destRow++;
+      }
+      await moveTaskToCell(id, nextStatus, destRow);
+    } else {
+      await moveTaskToCell(id, nextStatus, null);
+    }
+  };
+
+  const handleQuickAdd = async (e, status, targetRowIdx = null) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    if (!quickAddTitle.trim()) {
+      setQuickAddCol(null);
+      setQuickAddCell(null);
+      return;
+    }
+
+    setQuickAddLoading(true);
     try {
-      await onSync();
-      toast.success('🔄 Dữ liệu Board đã được đồng bộ mới nhất');
-    } catch {
-      toast.error('Đồng bộ dữ liệu thất bại');
+      const targetSprintId = currentSprint ? currentSprint.id : null;
+
+      const { data } = await api.post('/tasks', {
+        title: quickAddTitle.trim(),
+        status,
+        priority: 'medium',
+        project_id: project.id,
+        sprint_id: targetSprintId,
+      });
+      const created = data.data.task;
+      if (targetRowIdx != null) {
+        const nextSlots = { ...boardRowSlots };
+        for (const [id, r] of boardGrid.taskRowMap.entries()) {
+          nextSlots[String(id)] = r;
+        }
+        nextSlots[String(created.id)] = targetRowIdx;
+        updateBoardRowSlots(nextSlots);
+      }
+      setTasks((ts) => [created, ...ts]);
+      setQuickAddTitle('');
+      setQuickAddCol(null);
+      setQuickAddCell(null);
+      toast.success('Đã thêm nhiệm vụ ⚡');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Thêm nhanh thất bại');
     } finally {
-      setSyncing(false);
+      setQuickAddLoading(false);
     }
   };
 
   const handleDeleteTask = (taskId) => {
+    updateBoardRowSlots((prev) => {
+      const key = String(taskId);
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
     setTasks(ts => ts.filter(t => t.id !== taskId));
     setSelectedTask(null);
   };
-
-  const grouped = STATUS_COLUMNS.reduce((acc, col) => {
-    acc[col.key] = filteredTasks.filter(t => t.status === col.key);
-    return acc;
-  }, {});
 
   // Progress metrics for currently viewed sprint
   const sprintTasks = currentSprint ? tasks.filter(t => t.sprint_id === currentSprint.id) : [];
@@ -902,7 +1236,7 @@ function BoardView({ project, tasks, setTasks, sprints = [], setSprints, project
   const sprintDoneSp = doneSprintTasks.reduce((sum, t) => sum + (t.story_points || 0), 0);
 
   return (
-    <div className="board-view-wrapper" style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '0.75rem' }}>
+    <div className="board-view-wrapper" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
       {/* Viewer Notice Banner */}
       {isViewer && (
         <div className="viewer-notice-banner" style={{
@@ -921,202 +1255,563 @@ function BoardView({ project, tasks, setTasks, sprints = [], setSprints, project
         </div>
       )}
 
-      {/* Board Top Toolbar */}
+      {/* Board Top Toolbar (Sprint Selection & Filters) */}
       <div className="board-toolbar" style={{
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '0.75rem',
-        padding: '0.6rem 1rem',
+        flexDirection: 'column',
+        gap: '0.65rem',
+        padding: '0.75rem 1rem',
         background: 'var(--bg-card)',
         borderRadius: 'var(--radius)',
         border: '1px solid var(--border)'
       }}>
-        {/* Sprint View Filter Pills */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-            Hiển thị:
-          </span>
-          {activeSprint && (
+        {/* Row 1: Sprint Selector + Summary */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+              Hiển thị:
+            </span>
             <button
-              className={`btn ${sprintFilter === 'active' ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-              onClick={() => setSprintFilter('active')}
-            >
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981', display: 'inline-block' }} />
-              Sprint hiện tại: {activeSprint.name}
-            </button>
-          )}
-          <button
-            className={`btn ${sprintFilter === 'all' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
-            onClick={() => setSprintFilter('all')}
-          >
-            📋 Tất cả ({tasks.length})
-          </button>
-          <button
-            className={`btn ${sprintFilter === 'backlog' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
-            onClick={() => setSprintFilter('backlog')}
-          >
-            📦 Chỉ Backlog ({tasks.filter(t => !t.sprint_id).length})
-          </button>
-
-          {sprints.length > 0 && (
-            <select
-              className="form-input"
-              value={['active', 'all', 'backlog'].includes(sprintFilter) ? '' : sprintFilter}
-              onChange={e => { if (e.target.value) setSprintFilter(e.target.value); }}
-              style={{ fontSize: '0.8rem', padding: '0.3rem 0.6rem', width: 'auto' }}
-            >
-              <option value="" disabled>— Chọn Sprint khác —</option>
-              {sprints.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.status === 'active' ? '🟢' : s.status === 'completed' ? '🏁' : '📋'} {s.name} ({tasks.filter(t => t.sprint_id === s.id).length} tasks)
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {/* Action Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <button
-            className="btn btn-ghost"
-            style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-            onClick={handleManualSync}
-            disabled={syncing}
-            title="Đồng bộ dữ liệu tasks và sprints từ server"
-          >
-            <span style={{ display: 'inline-block', transform: syncing ? 'rotate(360deg)' : 'none', transition: 'transform 0.5s linear' }}>🔄</span>
-            {syncing ? 'Đang đồng bộ...' : 'Đồng bộ'}
-          </button>
-          {onSwitchToBacklog && (
-            <button
-              className="btn btn-ghost"
+              className={`btn ${sprintFilter === 'all' ? 'btn-primary' : 'btn-ghost'}`}
               style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
-              onClick={onSwitchToBacklog}
+              onClick={() => setSprintFilter('all')}
             >
-              📦 Quản lý Backlog
+              📋 Tất cả ({tasks.length})
             </button>
-          )}
+            {activeSprint && (
+              <button
+                className={`btn ${sprintFilter === 'active' ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                onClick={() => setSprintFilter('active')}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981', display: 'inline-block' }} />
+                Sprint hiện tại: {activeSprint.name}
+              </button>
+            )}
+            <button
+              className={`btn ${sprintFilter === 'backlog' ? 'btn-primary' : 'btn-ghost'}`}
+              style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
+              onClick={() => setSprintFilter('backlog')}
+            >
+              📦 Chỉ Backlog ({tasks.filter(t => !t.sprint_id).length})
+            </button>
+
+            {sprints.length > 0 && (
+              <select
+                className="form-select"
+                value={['active', 'all', 'backlog'].includes(sprintFilter) ? '' : sprintFilter}
+                onChange={e => { if (e.target.value) setSprintFilter(e.target.value); }}
+                style={{ fontSize: '0.8rem', padding: '0.3rem 0.6rem', width: 'auto' }}
+              >
+                <option value="" disabled>— Chọn Sprint khác —</option>
+                {sprints.map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.status === 'active' ? '🟢' : s.status === 'completed' ? '🏁' : '📋'} {s.name} ({tasks.filter(t => t.sprint_id === s.id).length} tasks)
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            <span>{filteredTasks.length} nhiệm vụ</span>
+            <span>•</span>
+            <span style={{ color: '#10b981' }}>{filteredTasks.filter(t => t.status === 'done').length} hoàn thành</span>
+          </div>
         </div>
+
+        {/* Row 2: Task Attribute Filters */}
+        {(() => {
+          const hasBoardFilters = Boolean(
+            sprintFilter !== 'all' ||
+            searchQuery.trim() ||
+            priorityFilter ||
+            assigneeFilter ||
+            spFilter ||
+            dateFilter
+          );
+          const resetBoardFilters = () => {
+            setSprintFilter('all');
+            setSearchQuery('');
+            setPriorityFilter('');
+            setAssigneeFilter('');
+            setSpFilter('');
+            setDateFilter('');
+          };
+
+          return (
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.55rem', paddingTop: '0.55rem', borderTop: '1px solid var(--border-light)' }}>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="🔍 Tìm kiếm nhiệm vụ..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                style={{ fontSize: '0.8rem', padding: '0.35rem 0.65rem', flex: '1 1 190px', maxWidth: 260 }}
+              />
+
+              <select
+                className="form-select"
+                value={priorityFilter}
+                onChange={e => setPriorityFilter(e.target.value)}
+                style={{ fontSize: '0.8rem', width: 'auto' }}
+              >
+                <option value="">Tất cả mức ưu tiên</option>
+                <option value="low">Thấp (Low)</option>
+                <option value="medium">Trung bình (Medium)</option>
+                <option value="high">Cao (High)</option>
+                <option value="urgent">Khẩn cấp (Urgent)</option>
+              </select>
+
+              <select
+                className="form-select"
+                value={assigneeFilter}
+                onChange={e => setAssigneeFilter(e.target.value)}
+                style={{ fontSize: '0.8rem', width: 'auto' }}
+              >
+                <option value="">Tất cả thành viên</option>
+                <option value="unassigned">Chưa phân công</option>
+                {projectMembers.map(m => {
+                  const u = m.user || m;
+                  return (
+                    <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                  );
+                })}
+              </select>
+
+              <select
+                className="form-select"
+                value={spFilter}
+                onChange={e => setSpFilter(e.target.value)}
+                style={{ fontSize: '0.8rem', width: 'auto' }}
+              >
+                <option value="">Tất cả Story Points</option>
+                {[1, 2, 3, 5, 8, 13].map(sp => (
+                  <option key={sp} value={sp}>🎯 {sp} SP</option>
+                ))}
+              </select>
+
+              <DateInput
+                value={dateFilter}
+                onChange={e => setDateFilter(e.target.value)}
+                style={{ width: 'auto', fontSize: '0.8rem', padding: '0.35rem 0.55rem' }}
+                title="Lọc theo hạn chót hoặc ngày tạo"
+                pickerTitle="Chọn ngày cần lọc"
+              />
+
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={!hasBoardFilters}
+                onClick={resetBoardFilters}
+                style={{
+                  opacity: hasBoardFilters ? 1 : 0.5,
+                  cursor: hasBoardFilters ? 'pointer' : 'default',
+                }}
+              >
+                ✕ Xóa bộ lọc
+              </button>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Active / Current Sprint Banner */}
       {currentSprint && (
-        <div className="board-sprint-banner" style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '1rem',
-          padding: '0.85rem 1.25rem',
-          background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(16, 185, 129, 0.08) 100%)',
-          borderRadius: 'var(--radius)',
-          border: '1px solid rgba(59, 130, 246, 0.25)',
-        }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-              <span style={{ fontSize: '1.1rem' }}>🏃</span>
-              <strong style={{ fontSize: '0.95rem' }}>{currentSprint.name}</strong>
+        <div
+          className="board-sprint-banner"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '1rem 2rem',
+            padding: '0.85rem 1.25rem',
+            background: 'var(--bg-card)',
+            borderRadius: 'var(--radius)',
+            border: '1px solid var(--border)',
+            borderLeft: `4px solid ${currentSprint.status === 'active' ? '#10b981' : 'var(--primary)'}`,
+            boxShadow: 'var(--shadow-sm)',
+          }}
+        >
+          <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '0.98rem', color: 'var(--text-primary)' }}>{currentSprint.name}</strong>
               <span className={`sprint-status-badge sprint-${currentSprint.status}`}>
-                {currentSprint.status === 'active' ? '🟢 Đang diễn ra' : currentSprint.status === 'completed' ? '🏁 Đã xong' : '📋 Kế hoạch'}
+                {currentSprint.status === 'active' ? 'Đang diễn ra' : currentSprint.status === 'completed' ? 'Đã hoàn thành' : 'Kế hoạch'}
               </span>
+              {(currentSprint.start_date || currentSprint.end_date) && (
+                <span
+                  style={{
+                    fontSize: '0.76rem',
+                    color: 'var(--text-secondary)',
+                    background: 'var(--bg-hover)',
+                    padding: '0.18rem 0.55rem',
+                    borderRadius: 6,
+                    fontWeight: 500,
+                  }}
+                >
+                  {currentSprint.start_date ? new Date(currentSprint.start_date).toLocaleDateString('vi-VN') : 'Chưa đặt'}
+                  {' → '}
+                  {currentSprint.end_date ? new Date(currentSprint.end_date).toLocaleDateString('vi-VN') : 'Chưa đặt hạn'}
+                </span>
+              )}
             </div>
             {currentSprint.goal && (
-              <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                🎯 Mục tiêu: {currentSprint.goal}
+              <p style={{ margin: '0.35rem 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                <strong style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Mục tiêu:</strong> {currentSprint.goal}
               </p>
-            )}
-            {(currentSprint.start_date || currentSprint.end_date) && (
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.2rem' }}>
-                📅 {currentSprint.start_date ? new Date(currentSprint.start_date).toLocaleDateString('vi-VN') : '...'} → {currentSprint.end_date ? new Date(currentSprint.end_date).toLocaleDateString('vi-VN') : '...'}
-              </span>
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', minWidth: '220px' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '1rem',
+              flex: '0 1 340px',
+              minWidth: '240px',
+            }}
+          >
             <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: '0.3rem', color: 'var(--text-muted)' }}>
-                <span>Tiến độ: {sprintProgress}%</span>
-                <span>{doneSprintTasks.length}/{sprintTasks.length} tasks ({sprintDoneSp}/{sprintTotalSp} SP)</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: '0.78rem', marginBottom: '0.35rem' }}>
+                <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>Tiến độ {sprintProgress}%</span>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
+                  {doneSprintTasks.length}/{sprintTasks.length} tasks · {sprintDoneSp}/{sprintTotalSp} SP
+                </span>
               </div>
-              <div style={{ height: 6, background: 'var(--border)', borderRadius: 99, overflow: 'hidden' }}>
-                <div style={{
-                  height: '100%',
-                  width: `${sprintProgress}%`,
-                  background: 'linear-gradient(90deg, #3b82f6, #10b981)',
-                  borderRadius: 99,
-                  transition: 'width 0.3s ease'
-                }} />
+              <div style={{ height: 7, background: 'var(--bg-hover)', borderRadius: 99, overflow: 'hidden' }}>
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${sprintProgress}%`,
+                    background: 'linear-gradient(90deg, #4f46e5, #10b981)',
+                    borderRadius: 99,
+                    transition: 'width 0.3s ease',
+                  }}
+                />
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Kanban Board Grid */}
-      <div className="kanban-board" style={{ flex: 1 }}>
-        {STATUS_COLUMNS.map(col => (
-          <KanbanColumn
-            key={col.key}
-            col={col}
-            tasks={grouped[col.key] || []}
-            canEdit={canEdit}
-            onDragStart={handleDragStart}
-            onDrop={handleDrop}
-            onCardClick={task => setSelectedTask(task)}
-          />
-        ))}
-        {selectedTask && (
-          <TaskDetailModal
-            task={selectedTask}
-            projectMembers={projectMembers}
-            sprints={sprints}
-            canEdit={canEdit}
-            onClose={() => setSelectedTask(null)}
-            onUpdate={updated => {
-              setTasks(ts => ts.map(t => t.id === updated.id ? { ...t, ...updated } : t));
-              setSelectedTask(s => s ? { ...s, ...updated } : null);
-            }}
-            onDelete={handleDeleteTask}
-          />
-        )}
+      {/* Aligned 4-Column Table Board (Matches Dashboard table UI) */}
+      <div className="kanban-table-wrapper">
+        <div
+          className="kanban-table-board cols-4"
+          data-kanban-board=""
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget)) return;
+            setDragOverCol(null);
+            setDragOverCell(null);
+          }}
+        >
+          {/* Row 0: Aligned Table Column Headers */}
+          {STATUS_COLUMNS.map((col, colIdx) => {
+            const colTasks = boardGrid.cols[col.key]?.tasks || [];
+            const isDragOver = dragOverCol === col.key;
+            return (
+              <div
+                key={`hdr-${col.key}`}
+                data-col-status={col.key}
+                className={`kanban-table-header-cell ${isDragOver ? 'drag-over-col' : ''} ${colIdx === STATUS_COLUMNS.length - 1 ? 'last-col' : ''}`}
+                onDragOver={(e) => handleCellDragOver(e, col.key, null)}
+                onDrop={(e) => handleCellDrop(e, col.key, null)}
+              >
+                <div className="kanban-col-title">
+                  <span style={{ color: col.color }}>{col.icon}</span>
+                  <span>{col.label}</span>
+                </div>
+                <span className="kanban-count">{colTasks.length}</span>
+              </div>
+            );
+          })}
+
+          {/* Body Rows: Independent Grid Cells Aligned Across All 4 Columns */}
+          {Array.from({ length: boardGrid.maxRows }, (_, rowIdx) =>
+            STATUS_COLUMNS.map((col, colIdx) => {
+              const colData = boardGrid.cols[col.key];
+              const task = colData?.slotMap.get(rowIdx);
+              const isDragOverCol = dragOverCol === col.key;
+              const isTargetCell =
+                draggingTaskId != null &&
+                dragOverCell?.colKey === col.key &&
+                dragOverCell?.rowIdx === rowIdx &&
+                task?.id !== draggingTaskId;
+
+              return (
+                <div
+                  key={`cell-${rowIdx}-${col.key}`}
+                  data-col-status={col.key}
+                  className={`kanban-table-cell ${isDragOverCol ? 'drag-over-col' : ''} ${isTargetCell ? 'drag-over-target' : ''} ${colIdx === STATUS_COLUMNS.length - 1 ? 'last-col' : ''}`}
+                  onDragOver={(e) => handleCellDragOver(e, col.key, rowIdx)}
+                  onDrop={(e) => handleCellDrop(e, col.key, rowIdx)}
+                >
+                  {task ? (
+                    <ProjectBoardCard
+                      task={task}
+                      canEdit={canEdit}
+                      isDragging={draggingTaskId === task.id}
+                      onClick={t => setSelectedTask(t)}
+                      onStatusChange={handleStatusChange}
+                      onDragStart={handleDragStart}
+                      onDragEnd={handleDragEnd}
+                      onCardDragOver={(e) => handleCellDragOver(e, col.key, rowIdx)}
+                      onCardDrop={(e) => handleCellDrop(e, col.key, rowIdx)}
+                    />
+                  ) : quickAddCell?.colKey === col.key && quickAddCell?.rowIdx === rowIdx ? (
+                    <form
+                      className="kanban-cell-quick-form"
+                      onSubmit={(e) => handleQuickAdd(e, col.key, rowIdx)}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="text"
+                        className="form-input"
+                        style={{ fontSize: '0.82rem', padding: '0.45rem 0.65rem' }}
+                        placeholder="Nhập tiêu đề và nhấn Enter..."
+                        value={quickAddTitle}
+                        onChange={(e) => setQuickAddTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            setQuickAddCell(null);
+                            setQuickAddTitle('');
+                          }
+                        }}
+                        autoFocus
+                        disabled={quickAddLoading}
+                      />
+                      <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.4rem' }}>
+                        <button
+                          type="submit"
+                          className="btn btn-primary btn-sm"
+                          style={{ flex: 1, fontSize: '0.75rem' }}
+                          disabled={quickAddLoading || !quickAddTitle.trim()}
+                        >
+                          {quickAddLoading ? 'Đang tạo...' : 'Tạo'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            setQuickAddCell(null);
+                            setQuickAddTitle('');
+                          }}
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      className={`kanban-table-empty-slot ${canEdit ? 'clickable' : ''} ${isTargetCell ? 'active' : ''}`}
+                      title={canEdit ? 'Bấm để tạo nhiệm vụ tại ô này' : undefined}
+                      onClick={() => {
+                        if (!canEdit) return;
+                        setQuickAddCol(null);
+                        setQuickAddCell({ colKey: col.key, rowIdx });
+                        setQuickAddTitle('');
+                      }}
+                    >
+                      {isTargetCell ? (
+                        <span>↓ Thả vào ô này</span>
+                      ) : canEdit ? (
+                        <span className="kanban-empty-plus">+</span>
+                      ) : null}
+                    </button>
+                  )}
+                </div>
+              );
+            })
+          )}
+
+          {/* Footer Row: Aligned Quick Inline Add Across All 4 Columns */}
+          {canEdit && STATUS_COLUMNS.map((col, colIdx) => {
+            const isDragOver = dragOverCol === col.key;
+            return (
+              <div
+                key={`ftr-${col.key}`}
+                data-col-status={col.key}
+                className={`kanban-table-footer-cell ${isDragOver ? 'drag-over-col' : ''} ${colIdx === STATUS_COLUMNS.length - 1 ? 'last-col' : ''}`}
+                onDragOver={(e) => handleCellDragOver(e, col.key, null)}
+                onDrop={(e) => handleCellDrop(e, col.key, null)}
+              >
+                {quickAddCol === col.key ? (
+                  <form onSubmit={(e) => handleQuickAdd(e, col.key)}>
+                    <input
+                      type="text"
+                      className="form-input"
+                      style={{ fontSize: '0.82rem', padding: '0.45rem 0.65rem' }}
+                      placeholder="Gõ tiêu đề và nhấn Enter..."
+                      value={quickAddTitle}
+                      onChange={e => setQuickAddTitle(e.target.value)}
+                      autoFocus
+                      disabled={quickAddLoading}
+                    />
+                    <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.35rem' }}>
+                      <button
+                        type="submit"
+                        className="btn btn-primary btn-sm"
+                        style={{ flex: 1, fontSize: '0.75rem' }}
+                        disabled={quickAddLoading}
+                      >
+                        {quickAddLoading ? 'Đang thêm...' : 'Thêm'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => {
+                          setQuickAddCol(null);
+                          setQuickAddTitle('');
+                        }}
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <button
+                    className="quick-add-btn"
+                    onClick={() => {
+                      setQuickAddCol(col.key);
+                      setQuickAddTitle('');
+                    }}
+                  >
+                    ＋ Thêm nhanh...
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
+
+      {selectedTask && (
+        <TaskDetailModal
+          task={selectedTask}
+          projectMembers={projectMembers}
+          sprints={sprints}
+          canEdit={canEdit}
+          onClose={() => setSelectedTask(null)}
+          onUpdate={updated => {
+            setTasks(ts => ts.map(t => t.id === updated.id ? { ...t, ...updated } : t));
+            setSelectedTask(s => s ? { ...s, ...updated } : null);
+          }}
+          onDelete={handleDeleteTask}
+        />
+      )}
     </div>
   );
 }
 
-// ── Backlog View (Flexible Sprint Management & Confirmation Sync) ──
-function BacklogView({ project, tasks, setTasks, sprints, setSprints, projectMembers, onSprintCreated, onSync, onSwitchToBoard, canEdit = true, isViewer = false }) {
+// ── Jira-Style Backlog View (Accordion Sprints + Issue List + Right Inspector) ──
+function BacklogView({ project, tasks, setTasks, sprints, setSprints, projectMembers, onSprintCreated, onSync, canEdit = true, isViewer = false }) {
+  const { user: currentUser } = useAuth();
   const [showSprintModal, setShowSprintModal] = useState(false);
   const [sprintForm, setSprintForm] = useState({ name: '', goal: '', start_date: '', end_date: '' });
   const [editingSprint, setEditingSprint] = useState(null);
-  const [selectedTask, setSelectedTask] = useState(null);
-  const [syncing, setSyncing] = useState(false);
   const [sprintConfirmAction, setSprintConfirmAction] = useState(null);
 
-  const backlog = tasks.filter(t => !t.sprint_id);
+  // Filters & Jira Split Selection
+  const [searchQuery, setSearchQuery] = useState('');
+  const [assigneeFilter, setAssigneeFilter] = useState('all'); // 'all' | userId
+  const [onlyMine, setOnlyMine] = useState(false);
+  const [hideDone, setHideDone] = useState(false);
+
+  const [collapsedGroups, setCollapsedGroups] = useState({}); // { backlog: bool, [sprintId]: bool }
+  const [inspectedTaskId, setInspectedTaskId] = useState(() => tasks[0]?.id ?? null);
+  const didAutoSelectRef = useRef(Boolean(tasks[0]?.id));
+  const [modalTask, setModalTask] = useState(null);
+
+  // Inline create ("+ Tạo nhiệm vụ") per section ('backlog' | `sprint-${id}`)
+  const [inlineCreateTarget, setInlineCreateTarget] = useState(null);
+  const [inlineTitle, setInlineTitle] = useState('');
+  const [inlineCreating, setInlineCreating] = useState(false);
+
+  // Inline editing inside Right Inspector Panel
+  const [editingInspectorTitle, setEditingInspectorTitle] = useState(false);
+  const [inspectorTitleDraft, setInspectorTitleDraft] = useState('');
+  const [editingInspectorDesc, setEditingInspectorDesc] = useState(false);
+  const [inspectorDescDraft, setInspectorDescDraft] = useState('');
+  const [inspectorSpDraft, setInspectorSpDraft] = useState('');
+  const [savingInspector, setSavingInspector] = useState(false);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const [taskToDelete, setTaskToDelete] = useState(null);
+  const statusMenuRef = useRef(null);
+
+  // Drag & drop between Sprint/Backlog sections
+  const [draggedTask, setDraggedTask] = useState(null);
+  const [dragOverTarget, setDragOverTarget] = useState(null);
+
+  useEffect(() => {
+    if (!didAutoSelectRef.current && tasks.length > 0) {
+      setInspectedTaskId(tasks[0].id);
+      didAutoSelectRef.current = true;
+    }
+  }, [tasks]);
+
+  useEffect(() => {
+    if (!statusMenuOpen) return undefined;
+    const closeOnOutside = (e) => {
+      if (!statusMenuRef.current?.contains(e.target)) {
+        setStatusMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutside);
+    return () => document.removeEventListener('pointerdown', closeOnOutside);
+  }, [statusMenuOpen]);
+
+  const inspectedTask = tasks.find(t => t.id === inspectedTaskId) || null;
+
+  useEffect(() => {
+    setEditingInspectorTitle(false);
+    setEditingInspectorDesc(false);
+    setStatusMenuOpen(false);
+    setInspectorTitleDraft(inspectedTask?.title || '');
+    setInspectorDescDraft(inspectedTask?.description || '');
+    setInspectorSpDraft(
+      inspectedTask?.story_points !== null && inspectedTask?.story_points !== undefined
+        ? String(inspectedTask.story_points)
+        : ''
+    );
+  }, [inspectedTask?.id, inspectedTask?.title, inspectedTask?.description, inspectedTask?.story_points]);
+
+  const matchesFilters = (t) => {
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const keyStr = `task-${t.id}`;
+      if (!t.title?.toLowerCase().includes(q) && !keyStr.includes(q)) return false;
+    }
+    if (assigneeFilter !== 'all' && String(t.assignee_id) !== String(assigneeFilter)) {
+      return false;
+    }
+    if (onlyMine && String(t.assignee_id) !== String(currentUser?.id)) {
+      return false;
+    }
+    if (hideDone && t.status === 'done') {
+      return false;
+    }
+    return true;
+  };
+
+  const filteredTasks = tasks.filter(matchesFilters);
+  const backlog = filteredTasks.filter(t => !t.sprint_id);
   const backlogSp = backlog.reduce((sum, t) => sum + (t.story_points || 0), 0);
 
-  const sprintTasks = sprints.map(s => ({
-    sprint: s,
-    tasks: tasks.filter(t => t.sprint_id === s.id),
-  }));
+  // Sắp xếp Sprint: Đang diễn ra -> Kế hoạch -> Đã hoàn thành
+  const sprintPriority = { active: 0, planning: 1, completed: 2 };
+  const sprintTasks = [...sprints]
+    .sort((a, b) => (sprintPriority[a.status] ?? 1) - (sprintPriority[b.status] ?? 1))
+    .map(s => ({
+      sprint: s,
+      tasks: filteredTasks.filter(t => t.sprint_id === s.id),
+    }));
 
-  const handleManualSync = async () => {
-    if (!onSync) return;
-    setSyncing(true);
-    try {
-      await onSync();
-      toast.success('🔄 Đã đồng bộ dữ liệu Backlog & Sprints');
-    } catch {
-      toast.error('Đồng bộ thất bại');
-    } finally {
-      setSyncing(false);
-    }
+  const toggleGroupCollapse = (key) => {
+    setCollapsedGroups(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleCreateSprint = async (e) => {
@@ -1168,7 +1863,6 @@ function BacklogView({ project, tasks, setTasks, sprints, setSprints, projectMem
     }
   };
 
-  // Accept / Start Sprint: Prompts confirmation, marks active, syncs to board
   const handleStartSprint = (sprint) => {
     const sTasks = tasks.filter(t => t.sprint_id === sprint.id);
     const spTotal = sTasks.reduce((sum, t) => sum + (t.story_points || 0), 0);
@@ -1183,7 +1877,6 @@ function BacklogView({ project, tasks, setTasks, sprints, setSprints, projectMem
     });
   };
 
-  // Complete Sprint: Prompts confirmation, moves unfinished to backlog, marks completed
   const handleCompleteSprint = (sprint) => {
     const sTasks = tasks.filter(t => t.sprint_id === sprint.id);
     const doneTasks = sTasks.filter(t => t.status === 'done');
@@ -1199,7 +1892,6 @@ function BacklogView({ project, tasks, setTasks, sprints, setSprints, projectMem
     });
   };
 
-  // Delete Sprint
   const handleDeleteSprint = (sprint) => {
     setSprintConfirmAction({
       type: 'delete',
@@ -1247,260 +1939,830 @@ function BacklogView({ project, tasks, setTasks, sprints, setSprints, projectMem
     try {
       await api.put(`/tasks/${taskId}`, { sprint_id: sprintId || null });
       setTasks(ts => ts.map(t => t.id === taskId ? { ...t, sprint_id: sprintId } : t));
-      toast.success(sprintId ? 'Đã thêm vào sprint' : 'Đã chuyển về Backlog');
+      toast.success(sprintId ? 'Đã chuyển vào Sprint' : 'Đã chuyển về Backlog');
     } catch {
       toast.error('Cập nhật thất bại');
     }
   };
 
-  const handleDeleteTask = (taskId) => {
-    setTasks(ts => ts.filter(t => t.id !== taskId));
-    setSelectedTask(null);
+  const handleInlineCreateTask = async (e, sprintId) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    const title = inlineTitle.trim();
+    if (!title) return;
+
+    setInlineCreating(true);
+    try {
+      const { data } = await api.post('/tasks', {
+        title,
+        priority: 'medium',
+        project_id: project.id,
+        sprint_id: sprintId || null,
+      });
+      const created = data.data.task;
+      setTasks(ts => [...ts, created]);
+      setInlineTitle('');
+      setInlineCreateTarget(null);
+      setInspectedTaskId(created.id);
+      didAutoSelectRef.current = true;
+      toast.success('Đã tạo nhiệm vụ mới');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Tạo nhiệm vụ thất bại');
+    } finally {
+      setInlineCreating(false);
+    }
   };
 
-  const renderTaskRow = (task) => (
-    <div key={task.id} className="backlog-task-row" onClick={() => setSelectedTask(task)}>
-      <div className="backlog-task-left">
-        <span className="priority-dot" style={{ '--p-color': PRIORITY_CONFIG[task.priority]?.color }} />
-        <span className="backlog-task-title">{task.title}</span>
-        {task.Category && (
-          <span className="task-category-badge" style={{ '--cat-color': task.Category.color }}>{task.Category.name}</span>
-        )}
-        <span style={{ fontSize: '0.75rem', opacity: 0.6, marginLeft: '0.25rem' }}>
-          {STATUS_COLUMNS.find(s => s.key === task.status)?.icon}
-        </span>
+  const handleUpdateInspectedField = async (fields, successMsg = 'Đã cập nhật nhiệm vụ') => {
+    if (!inspectedTask) return;
+    if (!canEdit) {
+      toast.error('Bạn chỉ có quyền xem (Viewer), không thể chỉnh sửa.');
+      return;
+    }
+    setSavingInspector(true);
+    try {
+      const { data } = await api.put(`/tasks/${inspectedTask.id}`, fields);
+      const updated = data.data.task;
+      setTasks(ts => ts.map(t => t.id === updated.id ? { ...t, ...updated } : t));
+      toast.success(successMsg);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Cập nhật thất bại');
+    } finally {
+      setSavingInspector(false);
+    }
+  };
+
+  const handleDeleteTask = (taskId) => {
+    setTasks(ts => {
+      const next = ts.filter(t => t.id !== taskId);
+      if (inspectedTaskId === taskId) {
+        setInspectedTaskId(next[0]?.id ?? null);
+      }
+      return next;
+    });
+    setModalTask(null);
+    setTaskToDelete(null);
+  };
+
+  const confirmDeleteInspectedTask = async () => {
+    if (!taskToDelete) return;
+    try {
+      await api.delete(`/tasks/${taskToDelete.id}`);
+      toast.success('Đã xóa nhiệm vụ');
+      handleDeleteTask(taskToDelete.id);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Xóa nhiệm vụ thất bại');
+    }
+  };
+
+  const handleToggleRowDone = async (e, task) => {
+    e.stopPropagation();
+    if (!canEdit) {
+      toast.error('Bạn chỉ có quyền xem (Viewer), không thể đổi trạng thái.');
+      return;
+    }
+    const nextStatus = task.status === 'done' ? 'todo' : 'done';
+    try {
+      await api.patch(`/tasks/${task.id}/status`, { status: nextStatus });
+      setTasks(ts => ts.map(t => t.id === task.id ? { ...t, status: nextStatus } : t));
+      toast.success(nextStatus === 'done' ? 'Đã hoàn thành nhiệm vụ' : 'Đã mở lại nhiệm vụ');
+    } catch {
+      toast.error('Cập nhật thất bại');
+    }
+  };
+
+  const handleColumnDrop = async (e, targetKey, targetSprintId) => {
+    e.preventDefault();
+    setDragOverTarget(null);
+    if (!canEdit) {
+      toast.error('Bạn chỉ có quyền xem (Viewer), không thể di chuyển nhiệm vụ.');
+      setDraggedTask(null);
+      return;
+    }
+    if (!draggedTask) return;
+    const currentSprintId = draggedTask.sprint_id || null;
+    if (currentSprintId === (targetSprintId || null)) {
+      setDraggedTask(null);
+      return;
+    }
+    const taskToMove = draggedTask;
+    setDraggedTask(null);
+    await handleMoveToSprint(taskToMove.id, targetSprintId || null);
+  };
+
+  const renderIssueRow = (task) => {
+    const prio = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.medium;
+    const stCol = STATUS_COLUMNS.find(s => s.key === task.status) || STATUS_COLUMNS[0];
+    const isSelected = inspectedTaskId === task.id;
+    const isDone = task.status === 'done';
+
+    return (
+      <div
+        key={task.id}
+        className={`jira-issue-row ${isSelected ? 'selected' : ''} ${draggedTask?.id === task.id ? 'dragging' : ''}`}
+        draggable={canEdit}
+        onDragStart={e => {
+          if (!canEdit) return;
+          setDraggedTask(task);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => {
+          setDraggedTask(null);
+          setDragOverTarget(null);
+        }}
+        onClick={() => {
+          setInspectedTaskId(task.id);
+          didAutoSelectRef.current = true;
+        }}
+      >
+        <div className="jira-issue-left">
+          <button
+            type="button"
+            className={`jira-type-badge ${isDone ? 'done' : ''}`}
+            style={{
+              background: isDone ? '#10b981' : 'transparent',
+              borderColor: isDone ? '#10b981' : stCol.color,
+              color: isDone ? '#ffffff' : 'transparent',
+            }}
+            onClick={(e) => handleToggleRowDone(e, task)}
+            title={canEdit ? (isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành') : stCol.label}
+          >
+            {isDone ? '✓' : ''}
+          </button>
+          <span
+            className="jira-issue-title"
+            style={{ textDecoration: isDone ? 'line-through' : 'none', opacity: isDone ? 0.65 : 1 }}
+            title={task.title}
+          >
+            {task.title}
+          </span>
+          {task.Category && (
+            <span className="task-category-badge" style={{ '--cat-color': task.Category.color }}>
+              {task.Category.name}
+            </span>
+          )}
+          {task.due_date && (
+            <span className="due-badge" style={{ fontSize: '0.68rem' }}>
+              {new Date(task.due_date).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}
+            </span>
+          )}
+        </div>
+
+        <div className="jira-issue-right">
+          <span
+            className="jira-status-pill"
+            style={{ color: stCol.color, background: `${stCol.color}16` }}
+          >
+            <span style={{ width: 6, height: 6, borderRadius: '50%', background: stCol.color, display: 'inline-block' }} />
+            <span>{stCol.label}</span>
+          </span>
+          {task.story_points ? (
+            <span className="jira-sp-pill" title="Story Points">
+              {task.story_points} SP
+            </span>
+          ) : null}
+          <span className="jira-issue-key">#{task.id}</span>
+          <span className="priority-dot" style={{ '--p-color': prio.color }} title={`Ưu tiên: ${prio.label}`} />
+          {task.assignee ? (
+            <div className="member-avatar-sm" title={task.assignee.name}>
+              {task.assignee.avatar_url ? <img src={task.assignee.avatar_url} alt="" /> : task.assignee.name?.[0]}
+            </div>
+          ) : (
+            <span className="jira-unassigned-avatar" title="Chưa phân công">—</span>
+          )}
+        </div>
       </div>
-      <div className="backlog-task-right">
-        {task.story_points && <span className="sp-badge-sm">{task.story_points} SP</span>}
-        {task.assignee && (
-          <div className="member-avatar-sm" title={task.assignee.name}>
-            {task.assignee.avatar_url ? <img src={task.assignee.avatar_url} alt="" /> : task.assignee.name?.[0]}
+    );
+  };
+
+  const renderInlineCreate = (targetKey, sprintId) => {
+    if (!canEdit) return null;
+    if (inlineCreateTarget === targetKey) {
+      return (
+        <form className="jira-inline-form" onSubmit={e => handleInlineCreateTask(e, sprintId)}>
+          <input
+            type="text"
+            className="jira-inline-input"
+            placeholder="Việc cần làm là gì?"
+            value={inlineTitle}
+            onChange={e => setInlineTitle(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Escape') {
+                setInlineCreateTarget(null);
+                setInlineTitle('');
+              }
+            }}
+            autoFocus
+            disabled={inlineCreating}
+          />
+          <div className="jira-inline-actions">
+            <button type="submit" className="btn btn-primary btn-sm" disabled={inlineCreating || !inlineTitle.trim()}>
+              {inlineCreating ? 'Đang tạo...' : 'Tạo'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setInlineCreateTarget(null);
+                setInlineTitle('');
+              }}
+            >
+              Hủy
+            </button>
           </div>
-        )}
-        <select
-          className="sprint-move-select form-input"
-          value={task.sprint_id || ''}
-          disabled={!canEdit}
-          onChange={e => { e.stopPropagation(); handleMoveToSprint(task.id, e.target.value ? parseInt(e.target.value, 10) : null); }}
-          onClick={e => e.stopPropagation()}
-          style={{ fontSize: '0.75rem', padding: '0.2rem 0.4rem', height: 'auto', cursor: canEdit ? 'pointer' : 'not-allowed', opacity: canEdit ? 1 : 0.65 }}
-        >
-          <option value="">📦 Backlog</option>
-          {sprints.map(s => (
-            <option key={s.id} value={s.id}>
-              {s.status === 'active' ? '🟢' : s.status === 'completed' ? '🏁' : '📋'} {s.name}
-            </option>
-          ))}
-        </select>
-      </div>
-    </div>
-  );
+        </form>
+      );
+    }
+    return (
+      <button
+        type="button"
+        className="jira-create-issue-btn"
+        onClick={() => {
+          setInlineCreateTarget(targetKey);
+          setInlineTitle('');
+        }}
+      >
+        + Tạo nhiệm vụ
+      </button>
+    );
+  };
+
+  const inspectedStatusCol = inspectedTask
+    ? STATUS_COLUMNS.find(s => s.key === inspectedTask.status) || STATUS_COLUMNS[0]
+    : null;
 
   return (
-    <div className="backlog-view" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem 1.25rem', height: '100%', overflowY: 'auto' }}>
-      {/* Viewer Notice Banner */}
+    <div className="jira-backlog-view">
       {isViewer && (
         <div className="viewer-notice-banner" style={{
           display: 'flex',
           alignItems: 'center',
           gap: '0.65rem',
-          padding: '0.65rem 1.15rem',
+          padding: '0.6rem 1rem',
           background: 'rgba(59, 130, 246, 0.08)',
           border: '1px solid rgba(59, 130, 246, 0.25)',
           borderRadius: 'var(--radius)',
           fontSize: '0.84rem',
           color: 'var(--text-secondary)'
         }}>
-          <span style={{ fontSize: '1.15rem' }}>👁️</span>
-          <span><strong>Vai trò Người xem (Viewer):</strong> Bạn chỉ có quyền theo dõi danh sách Backlog & Sprint, không thể tạo mới, chỉnh sửa sprint hay di chuyển nhiệm vụ.</span>
+          <span>👁️</span>
+          <span><strong>Vai trò Người xem (Viewer):</strong> Bạn chỉ có quyền xem danh sách Backlog & Sprint.</span>
         </div>
       )}
 
-      {/* Top Backlog Toolbar */}
-      <div className="backlog-toolbar" style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '0.75rem',
-        padding: '0.75rem 1.25rem',
-        background: 'var(--bg-card)',
-        borderRadius: 'var(--radius)',
-        border: '1px solid var(--border)'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          {canEdit && (
-            <button className="btn btn-primary" onClick={() => setShowSprintModal(true)} style={{ fontSize: '0.85rem' }}>
-              ➕ Tạo Sprint mới
+      {/* Jira-Style Top Filter Bar */}
+      <div className="jira-toolbar">
+        <div className="jira-toolbar-left">
+          <div className="jira-search-box">
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>🔍</span>
+            <input
+              type="text"
+              placeholder="Tìm trong Backlog..."
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', fontSize: '0.78rem' }}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          <div className="jira-avatar-filters">
+            <button
+              type="button"
+              className={`jira-filter-pill ${assigneeFilter === 'all' && !onlyMine ? 'active' : ''}`}
+              onClick={() => { setAssigneeFilter('all'); setOnlyMine(false); }}
+            >
+              Tất cả
             </button>
-          )}
+            {projectMembers.slice(0, 5).map(m => {
+              const u = m.user || m;
+              if (!u?.id) return null;
+              const isActive = String(assigneeFilter) === String(u.id);
+              const shortLabel = (u.name || u.email || '?').split(' ').slice(-1)[0];
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  className={`jira-member-chip ${isActive ? 'active' : ''}`}
+                  title={u.name || u.email}
+                  onClick={() => setAssigneeFilter(isActive ? 'all' : String(u.id))}
+                >
+                  <span className="jira-member-chip-avatar">
+                    {u.avatar_url ? <img src={u.avatar_url} alt={u.name} /> : (u.name?.[0] || '?').toUpperCase()}
+                  </span>
+                  <span>{shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            className={`jira-filter-pill ${onlyMine ? 'active' : ''}`}
+            onClick={() => setOnlyMine(v => !v)}
+          >
+            Chỉ việc của tôi
+          </button>
+
+          <button
+            type="button"
+            className={`jira-filter-pill ${hideDone ? 'active' : ''}`}
+            onClick={() => setHideDone(v => !v)}
+          >
+            Ẩn đã xong
+          </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <button
-            className="btn btn-ghost"
-            onClick={handleManualSync}
-            disabled={syncing}
-            style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-            title="Đồng bộ lại danh sách Sprint và Backlog"
-          >
-            <span style={{ display: 'inline-block', transform: syncing ? 'rotate(360deg)' : 'none', transition: 'transform 0.5s linear' }}>🔄</span>
-            {syncing ? 'Đang đồng bộ...' : 'Đồng bộ dữ liệu'}
-          </button>
-          {onSwitchToBoard && (
-            <button
-              className="btn btn-ghost"
-              onClick={onSwitchToBoard}
-              style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-            >
-              🗂️ Xem trên Board
-            </button>
-          )}
+        <div className="jira-toolbar-right">
+          <span className="sprint-task-count">{sprints.length} Sprint • {backlog.length} Backlog ({backlogSp} SP)</span>
         </div>
       </div>
 
-      {/* Sprints List */}
-      {sprintTasks.map(({ sprint, tasks: stasks }) => {
-        const totalSp = stasks.reduce((sum, t) => sum + (t.story_points || 0), 0);
-        const doneCount = stasks.filter(t => t.status === 'done').length;
+      {/* Jira Split Workspace: Left Sprints/Backlog + Right Detail Panel */}
+      <div className={`jira-split-workspace ${inspectedTask ? 'has-detail' : ''}`}>
+        {/* Left/Main List Pane */}
+        <div className="jira-backlog-main">
+          {/* Sprints Accordion List */}
+          {sprintTasks.map(({ sprint, tasks: stasks }) => {
+            const totalSp = stasks.reduce((sum, t) => sum + (t.story_points || 0), 0);
+            const doneSp = stasks.filter(t => t.status === 'done').reduce((sum, t) => sum + (t.story_points || 0), 0);
+            const dropKey = `sprint-${sprint.id}`;
+            const isCollapsed = collapsedGroups[dropKey] ?? (sprint.status === 'completed');
 
-        return (
-          <div key={sprint.id} className="backlog-sprint-section">
-            <div className="backlog-sprint-header">
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                  <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>🏃 {sprint.name}</h3>
-                  <span className={`sprint-status-badge sprint-${sprint.status}`}>
-                    {sprint.status === 'active' ? '🟢 Đang diễn ra' : sprint.status === 'completed' ? '🏁 Đã hoàn thành' : '📋 Kế hoạch'}
-                  </span>
-                  <span className="sprint-task-count" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                    {stasks.length} tasks • {totalSp} SP {doneCount > 0 && `(${doneCount} xong)`}
-                  </span>
-                </div>
+            return (
+              <div
+                key={sprint.id}
+                className={`jira-sprint-group status-${sprint.status} ${dragOverTarget === dropKey ? 'drag-over' : ''}`}
+                onDragOver={e => {
+                  if (!canEdit) return;
+                  e.preventDefault();
+                  setDragOverTarget(dropKey);
+                }}
+                onDragLeave={e => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    setDragOverTarget(prev => (prev === dropKey ? null : prev));
+                  }
+                }}
+                onDrop={e => handleColumnDrop(e, dropKey, sprint.id)}
+              >
+                <div className="jira-group-header">
+                  <div className="jira-group-header-left" onClick={() => toggleGroupCollapse(dropKey)} style={{ cursor: 'pointer' }}>
+                    <span className="jira-collapse-chevron">{isCollapsed ? '▸' : '▾'}</span>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>{sprint.name}</strong>
+                        <span className={`sprint-status-badge sprint-${sprint.status}`}>
+                          {sprint.status === 'active' ? 'Đang diễn ra' : sprint.status === 'completed' ? 'Đã xong' : 'Kế hoạch'}
+                        </span>
+                        <span className="jira-group-count">{stasks.length} nhiệm vụ</span>
+                        {totalSp > 0 && (
+                          <span className="jira-est-total" title="SP hoàn thành / Tổng SP">
+                            {doneSp}/{totalSp} SP
+                          </span>
+                        )}
+                      </div>
+                      {(sprint.goal || sprint.start_date || sprint.end_date) && (
+                        <div className="jira-group-submeta">
+                          {(sprint.start_date || sprint.end_date) && (
+                            <span>
+                              {sprint.start_date ? new Date(sprint.start_date).toLocaleDateString('vi-VN') : '...'} – {sprint.end_date ? new Date(sprint.end_date).toLocaleDateString('vi-VN') : '...'}
+                            </span>
+                          )}
+                          {sprint.goal && <span>• {sprint.goal}</span>}
+                        </div>
+                      )}
+                    </div>
+                  </div>
 
-                {sprint.goal && <p className="sprint-goal" style={{ marginTop: '0.3rem', marginBottom: 0 }}>🎯 {sprint.goal}</p>}
-
-                <div className="sprint-meta">
-                  {(sprint.start_date || sprint.end_date) && (
-                    <span>
-                      📅 {sprint.start_date ? new Date(sprint.start_date).toLocaleDateString('vi-VN') : 'Chưa đặt'} → {sprint.end_date ? new Date(sprint.end_date).toLocaleDateString('vi-VN') : 'Chưa đặt'}
-                    </span>
+                  {canEdit && (
+                    <div className="jira-group-actions">
+                      {sprint.status === 'planning' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleStartSprint(sprint)}
+                        >
+                          Bắt đầu sprint
+                        </button>
+                      )}
+                      {sprint.status === 'active' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCompleteSprint(sprint)}
+                        >
+                          Hoàn thành sprint
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setEditingSprint(sprint)}
+                        title="Chỉnh sửa Sprint"
+                      >
+                        ✏️
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: '#ef4444' }}
+                        onClick={() => handleDeleteSprint(sprint)}
+                        title="Xóa Sprint"
+                      >
+                        🗑️
+                      </button>
+                    </div>
                   )}
                 </div>
+
+                {!isCollapsed && (
+                  <div className="jira-group-body">
+                    {stasks.length === 0 ? (
+                      <div className="jira-empty-drop">
+                        Lên kế hoạch Sprint bằng cách kéo thả nhiệm vụ từ Backlog vào đây hoặc bấm "+ Tạo nhiệm vụ" bên dưới.
+                      </div>
+                    ) : (
+                      <div className="jira-issue-list">
+                        {stasks.map(renderIssueRow)}
+                      </div>
+                    )}
+                    {renderInlineCreate(dropKey, sprint.id)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Backlog Section */}
+          <div
+            className={`jira-sprint-group is-backlog ${dragOverTarget === 'backlog' ? 'drag-over' : ''}`}
+            onDragOver={e => {
+              if (!canEdit) return;
+              e.preventDefault();
+              setDragOverTarget('backlog');
+            }}
+            onDragLeave={e => {
+              if (!e.currentTarget.contains(e.relatedTarget)) {
+                setDragOverTarget(prev => (prev === 'backlog' ? null : prev));
+              }
+            }}
+            onDrop={e => handleColumnDrop(e, 'backlog', null)}
+          >
+            <div className="jira-group-header">
+              <div className="jira-group-header-left" onClick={() => toggleGroupCollapse('backlog')} style={{ cursor: 'pointer' }}>
+                <span className="jira-collapse-chevron">{collapsedGroups.backlog ? '▸' : '▾'}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>Backlog</strong>
+                  <span className="jira-group-count">{backlog.length} nhiệm vụ</span>
+                  <span className="jira-est-total" title="Tổng SP trong Backlog">{backlogSp} SP</span>
+                </div>
               </div>
 
-              {/* Sprint Action Buttons */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                {/* Accept / Start Sprint Button */}
-                {sprint.status === 'planning' && canEdit && (
+              {canEdit && (
+                <div className="jira-group-actions">
                   <button
-                    className="btn btn-primary"
-                    style={{
-                      padding: '0.35rem 0.85rem',
-                      fontSize: '0.8rem',
-                      background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                      borderColor: '#059669',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      fontWeight: 600,
-                    }}
-                    onClick={() => handleStartSprint(sprint)}
-                    title="Xác nhận phạm vi sprint và kích hoạt đồng bộ lên Board"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowSprintModal(true)}
                   >
-                    🚀 Bắt đầu / Xác nhận Sprint
+                    Tạo sprint
                   </button>
-                )}
-
-                {/* Complete Sprint Button */}
-                {sprint.status === 'active' && (
-                  <>
-                    {canEdit && (
-                      <button
-                        className="btn"
-                        style={{
-                          padding: '0.35rem 0.85rem',
-                          fontSize: '0.8rem',
-                          background: 'linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)',
-                          color: '#fff',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.35rem',
-                          fontWeight: 600,
-                        }}
-                        onClick={() => handleCompleteSprint(sprint)}
-                        title="Hoàn tất sprint này, tasks chưa xong sẽ quay lại Backlog"
-                      >
-                        🏁 Hoàn thành Sprint
-                      </button>
-                    )}
-                    {onSwitchToBoard && (
-                      <button
-                        className="btn btn-ghost"
-                        style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
-                        onClick={onSwitchToBoard}
-                      >
-                        🗂️ Mở trên Board
-                      </button>
-                    )}
-                  </>
-                )}
-
-                {/* Edit & Delete Sprint */}
-                {canEdit && (
-                  <>
-                    <button
-                      className="btn btn-ghost"
-                      style={{ padding: '0.35rem 0.6rem', fontSize: '0.8rem' }}
-                      onClick={() => setEditingSprint(sprint)}
-                      title="Chỉnh sửa thông tin Sprint"
-                    >
-                      ✏️ Sửa
-                    </button>
-
-                    <button
-                      className="btn btn-ghost"
-                      style={{ padding: '0.35rem 0.6rem', fontSize: '0.8rem', color: '#ef4444' }}
-                      onClick={() => handleDeleteSprint(sprint)}
-                      title="Xóa Sprint này (tasks sẽ trở về Backlog)"
-                    >
-                      🗑️
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="backlog-task-list">
-              {stasks.map(renderTaskRow)}
-              {stasks.length === 0 && (
-                <div className="backlog-empty-sprint">
-                  Kéo hoặc chọn tasks từ Backlog bên dưới để thêm vào Sprint này 📦
                 </div>
               )}
             </div>
-          </div>
-        );
-      })}
 
-      {/* Backlog Section */}
-      <div className="backlog-sprint-section">
-        <div className="backlog-sprint-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>📦 Backlog</h3>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              ({backlog.length} tasks • {backlogSp} SP)
-            </span>
+            {!collapsedGroups.backlog && (
+              <div className="jira-group-body">
+                {backlog.length === 0 ? (
+                  <div className="jira-empty-drop">
+                    Backlog hiện đang trống.
+                  </div>
+                ) : (
+                  <div className="jira-issue-list">
+                    {backlog.map(renderIssueRow)}
+                  </div>
+                )}
+                {renderInlineCreate('backlog', null)}
+              </div>
+            )}
           </div>
         </div>
-        <div className="backlog-task-list">
-          {backlog.map(renderTaskRow)}
-          {backlog.length === 0 && (
-            <div className="backlog-empty-sprint">
-              Tất cả nhiệm vụ đã được phân bổ vào các Sprints 🎉
+
+        {/* Right Side Jira Detail Inspector */}
+        {inspectedTask && (
+          <aside className="jira-detail-panel animate-fadein">
+            <div className="jira-detail-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <span className="jira-issue-key-badge">#{inspectedTask.id}</span>
+                {inspectedTask.Sprint?.name && (
+                  <span className="jira-sprint-chip">{inspectedTask.Sprint.name}</span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setModalTask(inspectedTask)}
+                  title="Mở bình luận & lịch sử đầy đủ"
+                  style={{ fontSize: '0.76rem', padding: '0.28rem 0.55rem' }}
+                >
+                  💬 Thảo luận
+                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setTaskToDelete(inspectedTask)}
+                    title="Xóa nhiệm vụ"
+                    style={{ fontSize: '0.76rem', padding: '0.28rem 0.45rem', color: '#ef4444' }}
+                  >
+                    🗑️
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => setInspectedTaskId(null)}
+                  title="Đóng bảng chi tiết"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
-          )}
-        </div>
+
+            {/* Editable Title */}
+            {editingInspectorTitle && canEdit ? (
+              <div style={{ marginBottom: '0.75rem' }}>
+                <input
+                  className="form-input"
+                  value={inspectorTitleDraft}
+                  onChange={e => setInspectorTitleDraft(e.target.value)}
+                  onKeyDown={async e => {
+                    if (e.key === 'Enter') {
+                      const trimmed = inspectorTitleDraft.trim();
+                      if (trimmed && trimmed !== inspectedTask.title) {
+                        await handleUpdateInspectedField({ title: trimmed }, 'Đã đổi tên nhiệm vụ');
+                      }
+                      setEditingInspectorTitle(false);
+                    } else if (e.key === 'Escape') {
+                      setEditingInspectorTitle(false);
+                      setInspectorTitleDraft(inspectedTask.title);
+                    }
+                  }}
+                  autoFocus
+                  style={{ fontWeight: 700, fontSize: '1.05rem' }}
+                />
+                <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.35rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={savingInspector}
+                    onClick={async () => {
+                      const trimmed = inspectorTitleDraft.trim();
+                      if (trimmed && trimmed !== inspectedTask.title) {
+                        await handleUpdateInspectedField({ title: trimmed }, 'Đã đổi tên nhiệm vụ');
+                      }
+                      setEditingInspectorTitle(false);
+                    }}
+                  >
+                    Lưu
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setEditingInspectorTitle(false);
+                      setInspectorTitleDraft(inspectedTask.title);
+                    }}
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <h3
+                className="jira-detail-title"
+                onClick={() => canEdit && setEditingInspectorTitle(true)}
+                title={canEdit ? 'Bấm để chỉnh sửa tiêu đề' : undefined}
+                style={{ cursor: canEdit ? 'pointer' : 'default' }}
+              >
+                {inspectedTask.title}
+              </h3>
+            )}
+
+            {/* Custom Modern Status Dropdown Popover (Replaces ugly dark native <select>) */}
+            <div className="jira-status-dropdown" ref={statusMenuRef} style={{ marginBottom: '1rem' }}>
+              <button
+                type="button"
+                className="jira-status-trigger"
+                disabled={!canEdit || savingInspector}
+                style={{
+                  color: inspectedStatusCol?.color,
+                  background: `${inspectedStatusCol?.color}14`,
+                  borderColor: `${inspectedStatusCol?.color}3a`,
+                }}
+                onClick={() => canEdit && setStatusMenuOpen(v => !v)}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: inspectedStatusCol?.color }} />
+                <span>{inspectedStatusCol?.label}</span>
+                {canEdit && <span style={{ fontSize: '0.7rem', opacity: 0.75, marginLeft: '0.15rem' }}>▾</span>}
+              </button>
+
+              {statusMenuOpen && (
+                <div className="jira-status-popover" role="listbox">
+                  {STATUS_COLUMNS.map(col => {
+                    const active = inspectedTask.status === col.key;
+                    return (
+                      <button
+                        key={col.key}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className={`jira-status-option ${active ? 'active' : ''}`}
+                        onClick={async () => {
+                          setStatusMenuOpen(false);
+                          if (col.key === inspectedTask.status) return;
+                          try {
+                            await api.patch(`/tasks/${inspectedTask.id}/status`, { status: col.key });
+                            setTasks(ts => ts.map(t => t.id === inspectedTask.id ? { ...t, status: col.key } : t));
+                            toast.success(`Đã chuyển sang ${col.label}`);
+                          } catch {
+                            toast.error('Cập nhật thất bại');
+                          }
+                        }}
+                      >
+                        <span style={{ width: 8, height: 8, borderRadius: '50%', background: col.color, flexShrink: 0 }} />
+                        <span style={{ flex: 1, textAlign: 'left' }}>{col.label}</span>
+                        {active && <span style={{ color: 'var(--primary)', fontWeight: 700 }}>✓</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Description */}
+            <div className="jira-detail-section">
+              <label className="jira-detail-label">Mô tả</label>
+              {editingInspectorDesc && canEdit ? (
+                <div>
+                  <textarea
+                    className="form-input"
+                    rows={3}
+                    value={inspectorDescDraft}
+                    onChange={e => setInspectorDescDraft(e.target.value)}
+                    placeholder="Thêm mô tả chi tiết cho nhiệm vụ..."
+                    autoFocus
+                    style={{ fontSize: '0.84rem' }}
+                  />
+                  <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.4rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={savingInspector}
+                      onClick={async () => {
+                        await handleUpdateInspectedField(
+                          { description: inspectorDescDraft.trim() || null },
+                          'Đã cập nhật mô tả'
+                        );
+                        setEditingInspectorDesc(false);
+                      }}
+                    >
+                      Lưu
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        setEditingInspectorDesc(false);
+                        setInspectorDescDraft(inspectedTask.description || '');
+                      }}
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className={`jira-detail-desc ${!inspectedTask.description ? 'is-empty' : ''}`}
+                  onClick={() => canEdit && setEditingInspectorDesc(true)}
+                  style={{ cursor: canEdit ? 'pointer' : 'default' }}
+                  title={canEdit ? 'Bấm để chỉnh sửa mô tả' : undefined}
+                >
+                  {inspectedTask.description || (canEdit ? '+ Bấm để thêm mô tả chi tiết...' : 'Chưa có mô tả')}
+                </div>
+              )}
+            </div>
+
+            {/* Details Accordion Box */}
+            <div className="jira-details-box">
+              <div className="jira-details-box-header">Chi tiết</div>
+              <div className="jira-details-grid">
+                <span className="jira-field-name">Người thực hiện</span>
+                <select
+                  className="form-input jira-field-control"
+                  value={inspectedTask.assignee_id || ''}
+                  disabled={!canEdit || savingInspector}
+                  onChange={e => handleUpdateInspectedField(
+                    { assignee_id: e.target.value ? parseInt(e.target.value, 10) : null },
+                    'Đã phân công nhiệm vụ'
+                  )}
+                >
+                  <option value="">Chưa phân công</option>
+                  {projectMembers.map(m => {
+                    const u = m.user || m;
+                    return (
+                      <option key={u.id} value={u.id}>
+                        {u.name || u.email}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                <span className="jira-field-name">Độ ưu tiên</span>
+                <select
+                  className="form-input jira-field-control"
+                  value={inspectedTask.priority || 'medium'}
+                  disabled={!canEdit || savingInspector}
+                  onChange={e => handleUpdateInspectedField({ priority: e.target.value }, 'Đã cập nhật ưu tiên')}
+                >
+                  <option value="low">Thấp (Low)</option>
+                  <option value="medium">Trung bình (Medium)</option>
+                  <option value="high">Cao (High)</option>
+                  <option value="urgent">Khẩn cấp (Urgent)</option>
+                </select>
+
+                <span className="jira-field-name">Story Points</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className="form-input jira-field-control"
+                  value={inspectorSpDraft}
+                  placeholder="Nhập số (VD: 3)..."
+                  disabled={!canEdit || savingInspector}
+                  onChange={e => setInspectorSpDraft(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                  }}
+                  onBlur={() => {
+                    const parsed = inspectorSpDraft === '' ? null : parseInt(inspectorSpDraft, 10);
+                    if (parsed !== (inspectedTask.story_points ?? null)) {
+                      handleUpdateInspectedField(
+                        { story_points: Number.isFinite(parsed) ? parsed : null },
+                        'Đã cập nhật Story Points'
+                      );
+                    }
+                  }}
+                />
+
+                <span className="jira-field-name">Sprint</span>
+                <select
+                  className="form-input jira-field-control"
+                  value={inspectedTask.sprint_id || ''}
+                  disabled={!canEdit || savingInspector}
+                  onChange={e => handleMoveToSprint(
+                    inspectedTask.id,
+                    e.target.value ? parseInt(e.target.value, 10) : null
+                  )}
+                >
+                  <option value="">Backlog</option>
+                  {sprints.map(s => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+
+                <span className="jira-field-name">Hạn chót</span>
+                <DateInput
+                  value={inspectedTask.due_date ? String(inspectedTask.due_date).slice(0, 10) : ''}
+                  disabled={!canEdit || savingInspector}
+                  onChange={e => handleUpdateInspectedField({ due_date: e.target.value || null }, 'Đã cập nhật hạn chót')}
+                  style={{ fontSize: '0.78rem', padding: '0.28rem 0.45rem' }}
+                  pickerTitle="Chọn hạn chót"
+                />
+              </div>
+            </div>
+
+            <div className="jira-detail-footer">
+              <span>Tạo: {new Date(inspectedTask.createdAt).toLocaleDateString('vi-VN')}</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setModalTask(inspectedTask)}
+                style={{ fontSize: '0.76rem', color: 'var(--primary)' }}
+              >
+                Bình luận & Lịch sử →
+              </button>
+            </div>
+          </aside>
+        )}
       </div>
 
       {/* Create Sprint Modal */}
@@ -1536,20 +2798,18 @@ function BacklogView({ project, tasks, setTasks, sprints, setSprints, projectMem
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                   <div className="form-group">
                     <label className="form-label">Ngày bắt đầu</label>
-                    <input
-                      type="date"
-                      className="form-input"
+                    <DateInput
                       value={sprintForm.start_date}
                       onChange={e => setSprintForm(f => ({ ...f, start_date: e.target.value }))}
+                      pickerTitle="Chọn ngày bắt đầu Sprint"
                     />
                   </div>
                   <div className="form-group">
                     <label className="form-label">Ngày kết thúc</label>
-                    <input
-                      type="date"
-                      className="form-input"
+                    <DateInput
                       value={sprintForm.end_date}
                       onChange={e => setSprintForm(f => ({ ...f, end_date: e.target.value }))}
+                      pickerTitle="Chọn ngày kết thúc Sprint"
                     />
                   </div>
                 </div>
@@ -1606,20 +2866,18 @@ function BacklogView({ project, tasks, setTasks, sprints, setSprints, projectMem
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                   <div className="form-group">
                     <label className="form-label">Ngày bắt đầu</label>
-                    <input
-                      type="date"
-                      className="form-input"
+                    <DateInput
                       value={editingSprint.start_date ? String(editingSprint.start_date).slice(0, 10) : ''}
                       onChange={e => setEditingSprint(s => ({ ...s, start_date: e.target.value }))}
+                      pickerTitle="Chọn ngày bắt đầu Sprint"
                     />
                   </div>
                   <div className="form-group">
                     <label className="form-label">Ngày kết thúc</label>
-                    <input
-                      type="date"
-                      className="form-input"
+                    <DateInput
                       value={editingSprint.end_date ? String(editingSprint.end_date).slice(0, 10) : ''}
                       onChange={e => setEditingSprint(s => ({ ...s, end_date: e.target.value }))}
+                      pickerTitle="Chọn ngày kết thúc Sprint"
                     />
                   </div>
                 </div>
@@ -1648,16 +2906,31 @@ function BacklogView({ project, tasks, setTasks, sprints, setSprints, projectMem
         />
       )}
 
-      {selectedTask && (
+      {/* Task Delete Confirm Modal */}
+      {taskToDelete && (
+        <ConfirmModal
+          isOpen={!!taskToDelete}
+          title="Xác nhận xóa nhiệm vụ"
+          message={`Bạn có chắc muốn xóa nhiệm vụ "${taskToDelete.title}"?\nHành động này không thể hoàn tác.`}
+          confirmText="Xóa nhiệm vụ"
+          cancelText="Hủy bỏ"
+          variant="danger"
+          icon="🗑️"
+          onConfirm={confirmDeleteInspectedTask}
+          onClose={() => setTaskToDelete(null)}
+        />
+      )}
+
+      {modalTask && (
         <TaskDetailModal
-          task={selectedTask}
+          task={modalTask}
           projectMembers={projectMembers}
           sprints={sprints}
           canEdit={canEdit}
-          onClose={() => setSelectedTask(null)}
+          onClose={() => setModalTask(null)}
           onUpdate={updated => {
             setTasks(ts => ts.map(t => t.id === updated.id ? { ...t, ...updated } : t));
-            setSelectedTask(s => s ? { ...s, ...updated } : null);
+            setModalTask(s => s ? { ...s, ...updated } : null);
           }}
           onDelete={handleDeleteTask}
         />
@@ -2762,11 +4035,10 @@ function CreateTaskModal({ project, projectMembers, sprints, onSprintCreated, on
 
               <div className="form-group" style={{ gridColumn: 'span 2' }}>
                 <label className="form-label">Ngày thực hiện (Hạn chót)</label>
-                <input
-                  type="date"
-                  className="form-input"
+                <DateInput
                   value={form.due_date}
                   onChange={e => setForm(f => ({ ...f, due_date: e.target.value }))}
+                  pickerTitle="Chọn ngày thực hiện"
                 />
               </div>
 
@@ -2927,7 +4199,6 @@ export default function ProjectDetailPage({ project: initialProject, onBack }) {
                 setSprints={setSprints}
                 projectMembers={projectMembers}
                 onSync={loadData}
-                onSwitchToBacklog={() => setActiveView('backlog')}
                 canEdit={canEdit}
                 isViewer={isViewer}
               />
@@ -2942,7 +4213,6 @@ export default function ProjectDetailPage({ project: initialProject, onBack }) {
                 projectMembers={projectMembers}
                 onSprintCreated={sprint => setSprints(ss => [...ss, sprint])}
                 onSync={loadData}
-                onSwitchToBoard={() => setActiveView('board')}
                 canEdit={canEdit}
                 isViewer={isViewer}
               />
