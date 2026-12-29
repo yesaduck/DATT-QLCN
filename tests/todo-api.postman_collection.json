@@ -47,7 +47,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Nguyen Hoang Minh Nhat\",\n  \"email\": \"nhat.tester@vanlanguni.vn\",\n  \"password\": \"Password123@\"\n}"
+              "raw": "{\n  \"name\": \"Nguyen Hoang Minh Nhat\",\n  \"email\": \"nhat.tester.{{$timestamp}}@vanlanguni.vn\",\n  \"password\": \"Password123@\"\n}"
             },
             "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
           },
@@ -59,6 +59,10 @@
                   "pm.test('Register returns 200 or 201', function () {",
                   "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
                   "    var json = pm.response.json();",
+                  "    if (json.data && json.data.user && json.data.user.email) {",
+                  "        pm.environment.set('registeredEmail', json.data.user.email);",
+                  "        pm.collectionVariables.set('registeredEmail', json.data.user.email);",
+                  "    }",
                   "    if (json.data && json.data.accessToken) {",
                   "        pm.environment.set('accessToken', json.data.accessToken);",
                   "    }",
@@ -76,7 +80,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"nhat.test@vanlanguni.vn\",\n  \"password\": \"Password123@\"\n}"
+              "raw": "{\n  \"email\": \"{{registeredEmail}}\",\n  \"password\": \"Password123@\"\n}"
             },
             "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
           },
@@ -199,8 +203,9 @@
                   "pm.test('Create category returns 201 or 200', function () {",
                   "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
                   "    var json = pm.response.json();",
-                  "    if (json.data && json.data.id) {",
-                  "        pm.environment.set('categoryId', json.data.id);",
+                  "    if (json.data && json.data.category && json.data.category.id) {",
+                  "        pm.environment.set('categoryId', json.data.category.id);",
+                  "        pm.collectionVariables.set('categoryId', json.data.category.id);",
                   "    }",
                   "});"
                 ],
@@ -231,8 +236,9 @@
                   "pm.test('Create task returns 201 or 200', function () {",
                   "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
                   "    var json = pm.response.json();",
-                  "    if (json.data && json.data.id) {",
-                  "        pm.environment.set('taskId', json.data.id);",
+                  "    if (json.data && json.data.task && json.data.task.id) {",
+                  "        pm.environment.set('taskId', json.data.task.id);",
+                  "        pm.collectionVariables.set('taskId', json.data.task.id);",
                   "    }",
                   "});"
                 ],
@@ -274,7 +280,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"completed\"\n}"
+              "raw": "{\n  \"status\": \"done\"\n}"
             },
             "url": { "raw": "{{baseUrl}}/api/tasks/{{taskId}}/status", "host": ["{{baseUrl}}"], "path": ["api", "tasks", "{{taskId}}", "status"] }
           },
@@ -286,7 +292,37 @@
                   "pm.test('Toggle status returns 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "    var json = pm.response.json();",
-                  "    pm.expect(json.data.status).to.eql('completed');",
+                  "    pm.expect(json.data.task.status).to.eql('done');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reorder Tasks",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderedIds\": [{{taskId}}]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/tasks/reorder", "host": ["{{baseUrl}}"], "path": ["api", "tasks", "reorder"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Reorder tasks returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.success).to.eql(true);",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -342,8 +378,9 @@
                   "pm.test('Create project returns 201 or 200', function () {",
                   "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
                   "    var json = pm.response.json();",
-                  "    if (json.data && json.data.id) {",
-                  "        pm.environment.set('projectId', json.data.id);",
+                  "    if (json.data && json.data.project && json.data.project.id) {",
+                  "        pm.environment.set('projectId', json.data.project.id);",
+                  "        pm.collectionVariables.set('projectId', json.data.project.id);",
                   "    }",
                   "});"
                 ],
@@ -376,7 +413,64 @@
       ]
     },
     {
-      "name": "4. Admin Management",
+      "name": "4. Notifications",
+      "item": [
+        {
+          "name": "Get Notifications",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?tz_offset=-420",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "notifications"],
+              "query": [{ "key": "tz_offset", "value": "-420" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Get notifications returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.data).to.have.property('items');",
+                  "    pm.expect(json.data).to.have.property('unreadCount');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mark All Notifications Read",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/notifications/read-all", "host": ["{{baseUrl}}"], "path": ["api", "notifications", "read-all"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Mark all read returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.success).to.eql(true);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Admin Management",
       "item": [
         {
           "name": "Get System Stats",
@@ -393,8 +487,8 @@
                   "pm.test('Admin stats returns 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "    var json = pm.response.json();",
-                  "    pm.expect(json.data).to.have.property('users');",
-                  "    pm.expect(json.data).to.have.property('tasks');",
+                  "    pm.expect(json.data).to.have.property('totalUsers');",
+                  "    pm.expect(json.data).to.have.property('totalTasks');",
                   "});"
                 ],
                 "type": "text/javascript"
